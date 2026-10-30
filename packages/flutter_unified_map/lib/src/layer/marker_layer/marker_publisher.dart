@@ -112,7 +112,9 @@ class MarkerPublisher {
     for (final spec in specs) {
       final key = (spec.iconKey, spec.size);
       if (!requested.add(key) || _failed.contains(key)) continue;
-      final icon = _held[key] ?? host.icons.lookup(spec.iconKey, spec.size, pixelRatio);
+      // The cache first: it reports an icon that has not settled as missing, so it is rasterised again. The held
+      // icons are only the fallback for one the cache has evicted.
+      final icon = host.icons.lookup(spec.iconKey, spec.size, pixelRatio) ?? _held[key];
       if (icon != null) {
         icons[key] = icon;
       } else {
@@ -145,7 +147,7 @@ class MarkerPublisher {
     final pending = <Future<void>>[];
     for (final spec in specs) {
       final key = (spec.iconKey, spec.size);
-      if (!requested.add(key) || _failed.contains(key) || _held.containsKey(key)) continue;
+      if (!requested.add(key) || _failed.contains(key)) continue;
       if (host.icons.lookup(spec.iconKey, spec.size, pixelRatio) != null) continue;
       pending.add(_resolve(host, spec, pixelRatio));
     }

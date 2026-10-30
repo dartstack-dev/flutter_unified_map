@@ -98,4 +98,4 @@ export 'src/map/options/map_options.dart';
 export 'src/map/conversions.dart' show StrokePatternDashes;
 export 'src/map/unified_map.dart';
 export 'src/native/native_params.dart';
-export 'src/raster/widget_rasterizer.dart' show WidgetRasterizer;
+export 'src/raster/widget_rasterizer.dart' show RasterizedWidget, WidgetRasterizer;

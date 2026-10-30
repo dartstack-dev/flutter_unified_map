@@ -287,22 +287,20 @@ void main() {
     expect(polygon.holes, hasLength(1));
     expect(polygon.strokeWidth, 3);
 
-    final meters = fake.circles.values.firstWhere((c) => c.id.endsWith('/k:m'));
-    final pixels = fake.circles.values.firstWhere((c) => c.id.endsWith('/1'));
+    await settle(tester);
+    final meters = fake.circles.values.single;
+    expect(meters.id, endsWith('/k:m'));
     expect(meters.radiusMeters, 100);
-    final mpp10 = MapCamera(
-      crs: const Epsg3857(),
-      rotation: 0,
-      center: LatLng(0, 0),
-      zoom: 10,
-      nonRotatedSize: Size(800, 600),
-    ).metersPerPixel(0);
-    expect(pixels.radiusMeters, closeTo(10 * mpp10, 1e-6));
+
+    final disc = fake.markers.values.single;
+    expect(disc.id, endsWith('/1'), reason: 'a pixel radius is a marker showing a rasterised disc, not a circle');
+    expect(disc.tappable, isFalse);
+    expect(disc.icon.logicalSize, const Size(20, 20));
 
     fake.moveTo(const PlatformCamera(center: LatLng(0, 0), zoom: 11));
-    await tester.pump();
-    expect(fake.circles.values.firstWhere((c) => c.id.endsWith('/1')).radiusMeters, closeTo(5 * mpp10, 1e-6));
-    expect(fake.circles.values.firstWhere((c) => c.id.endsWith('/k:m')).radiusMeters, 100);
+    await settle(tester);
+    expect(fake.circles.values.single.radiusMeters, 100);
+    expect(fake.markers.values.single.icon.key, disc.icon.key, reason: 'a pixel circle does not follow the zoom');
   });
 
   testWidgets('maps platform events to MapEvents and callbacks', (tester) async {

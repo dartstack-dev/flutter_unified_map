@@ -116,7 +116,7 @@ extension MapViewHost {
         }
         let tiles = SnapshotScene.tiles(for: tileOverlay, visible: visible, zoom: zoom, contentScale: screenScale)
         layers.append(.tiles(SnapshotTiles(overlay: tileOverlay, alpha: renderer.alpha, tiles: tiles)))
-      } else if let path = snapshotPath(overlay, renderer) {
+      } else if let path = snapshotPath(overlay, renderer, zoom: zoom) {
         layers.append(.path(path))
       }
     }
@@ -128,7 +128,7 @@ extension MapViewHost {
     return SnapshotScene(background: background, layers: layers, markers: markers)
   }
 
-  private func snapshotPath(_ overlay: MKOverlay, _ renderer: MKOverlayRenderer) -> SnapshotPath? {
+  private func snapshotPath(_ overlay: MKOverlay, _ renderer: MKOverlayRenderer, zoom: Double) -> SnapshotPath? {
     guard let renderer = renderer as? MKOverlayPathRenderer else { return nil }
     let rings: [[CLLocationCoordinate2D]]
     let closed: Bool
@@ -149,12 +149,26 @@ extension MapViewHost {
       closed: closed,
       fill: renderer.fillColor?.cgColor,
       stroke: renderer.strokeColor?.cgColor,
-      lineWidth: renderer.lineWidth,
+      lineWidth: Self.lineWidth(of: renderer, rings: rings, zoom: zoom),
       lineCap: renderer.lineCap,
       lineJoin: renderer.lineJoin,
       dash: (renderer.lineDashPattern ?? []).map { CGFloat($0.doubleValue) },
       alpha: renderer.alpha
     )
+  }
+
+  /// A ground-width line is stroked in map points, so its width on screen depends on the zoom: the snapshot draws
+  /// in points and needs that converted, where every other renderer already carries points.
+  private static func lineWidth(
+    of renderer: MKOverlayPathRenderer, rings: [[CLLocationCoordinate2D]], zoom: Double
+  ) -> CGFloat {
+    guard let ground = renderer as? GroundWidthPolylineRenderer, ground.widthMeters > 0,
+      let latitude = rings.first?.first?.latitude
+    else {
+      return renderer.lineWidth
+    }
+    let metersPerPoint = 156_543.03392 * cos(latitude * .pi / 180) / pow(2, zoom)
+    return metersPerPoint > 0 ? CGFloat(ground.widthMeters / metersPerPoint) : renderer.lineWidth
   }
 
   private func coordinates(of shape: MKMultiPoint) -> [CLLocationCoordinate2D] {

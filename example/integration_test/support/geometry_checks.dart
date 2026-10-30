@@ -7,7 +7,7 @@ import 'package:flutter_unified_map/flutter_unified_map.dart';
 import 'package:flutter_unified_map_example/src/demo_data.dart';
 import 'package:flutter_unified_map_example/src/geometry_data.dart';
 import 'package:flutter_unified_map_platform_interface/flutter_unified_map_platform_interface.dart'
-    show PlatformCameraUpdateFitBounds, PlatformCameraUpdateNewCamera;
+    show PlatformCameraUpdateFitBounds, PlatformCameraUpdateNewCamera, PlatformMarker;
 
 import 'pixels.dart';
 import 'scene_harness.dart';
@@ -88,11 +88,11 @@ Future<void> checkItinerary(WidgetTester tester, SceneHarness h) async {
   final recorder = h.recorder;
   await pumpUntil(
     tester,
-    () => recorder.polylines.length == 3 && recorder.polygons.length == 2 && recorder.circles.length == 4,
+    () => recorder.polylines.length == 3 && recorder.polygons.length == 2 && recorder.circles.length == 1,
   );
   expect(recorder.polylines, hasLength(3), reason: 'route, detour and dotted line');
   expect(recorder.polygons, hasLength(2), reason: 'Morvan and Camargue');
-  expect(recorder.circles, hasLength(4), reason: 'three waypoints and the 2 km circle');
+  expect(recorder.circles, hasLength(1), reason: 'only the 2 km circle: a pixel radius is drawn as a marker');
 
   final route = recorder.polylines.values.singleWhere((p) => p.color == GeometryColors.route);
   expect(route.points, orderedEquals(itinerary));
@@ -122,30 +122,23 @@ Future<void> checkItinerary(WidgetTester tester, SceneHarness h) async {
   final camargueShape = recorder.polygons.values.singleWhere((p) => p.fillColor == GeometryColors.camargueFill);
   expect(camargueShape.holes, isEmpty);
 
-  final meter = recorder.circles.values.singleWhere((c) => c.fillColor == GeometryColors.meterCircle);
+  final meter = recorder.circles.values.single;
+  expect(meter.fillColor, GeometryColors.meterCircle);
   expect(meter.center, meterCircleCenter);
   expect(meter.radiusMeters, meterCircleRadius);
 
-  bool pixelRadiiMatch() => recorder.circles.values
-      .where((c) => c.fillColor == GeometryColors.waypoint)
-      .every((c) => _relativeError(c.radiusMeters, _pixelRadiusMeters(h, c.center)) < 0.02);
-  await pumpUntil(tester, pixelRadiiMatch, timeout: const Duration(seconds: 10));
-  final waypoints = recorder.circles.values.where((c) => c.fillColor == GeometryColors.waypoint).toList();
-  expect(waypoints.map((c) => c.center), unorderedEquals(waypointPoints));
-  for (final circle in waypoints) {
-    final expected = _pixelRadiusMeters(h, circle.center);
-    expect(
-      circle.radiusMeters,
-      closeTo(expected, expected * 0.02),
-      reason: '${circle.center}: $waypointRadiusPx px at zoom ${h.camera.zoom} is ${expected.toStringAsFixed(1)} m',
-    );
-  }
-  log('circles: 2 km circle and ${waypoints.length} waypoints (~${waypoints.first.radiusMeters.round()} m)');
+  // A pixel radius keeps its size on screen, so it is a marker showing a rasterised disc and never follows the zoom.
+  const discSize = Size(2 * waypointRadiusPx + 3, 2 * waypointRadiusPx + 3);
+  List<PlatformMarker> discs() =>
+      recorder.markers.values.where((m) => m.icon.logicalSize == discSize && !m.tappable).toList();
+  await pumpUntil(tester, () => discs().length == waypointPoints.length, timeout: const Duration(seconds: 10));
+  final waypoints = discs();
+  expect(waypoints.map((m) => m.position), unorderedEquals(waypointPoints));
+  expect(waypoints.map((m) => m.icon.key).toSet(), hasLength(1), reason: 'the three discs share one bitmap');
+  final zoomBefore = h.camera.zoom;
+  final iconBefore = waypoints.first.icon.key;
+  log('circles: 2 km circle and ${waypoints.length} waypoint discs of $discSize at zoom $zoomBefore (icon $iconBefore)');
 }
-
-double _pixelRadiusMeters(SceneHarness h, LatLng point) => waypointRadiusPx * h.camera.metersPerPixel(point.latitude);
-
-double _relativeError(double actual, double expected) => (actual - expected).abs() / expected;
 
 /// (d) `animatedFitCamera` on the route completes with MoveStart → Move → MoveEnd and leaves every route point
 /// inside the padded viewport; at city zoom, `rotate(45)` then turns the camera to 45°.

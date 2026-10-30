@@ -4,7 +4,9 @@ import 'package:meta/meta.dart';
 
 import 'platform_map_object.dart';
 
-/// A circle drawn natively. [radiusMeters] is geographic; the core converts pixel radii at the current zoom.
+/// A circle drawn natively, always geographic. A circle whose radius is in pixels is not one of these: the core
+/// publishes it as a marker showing a rasterised disc, so that it keeps its size on screen without the platform
+/// having to follow the camera.
 @immutable
 class PlatformCircle extends PlatformMapObject {
   @override

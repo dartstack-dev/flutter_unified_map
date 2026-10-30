@@ -10,6 +10,8 @@ import com.google.android.gms.maps.model.Polygon
 import com.google.android.gms.maps.model.PolygonOptions
 import com.google.android.gms.maps.model.Polyline
 import com.google.android.gms.maps.model.PolylineOptions
+import kotlin.math.cos
+import kotlin.math.pow
 
 class OverlayController(private val map: GoogleMap, private val density: Density) {
     private class Line(val main: Polyline, var border: Polyline?)
@@ -34,6 +36,14 @@ class OverlayController(private val map: GoogleMap, private val density: Density
         lines.values.forEach { applyLine(it.native, it.source) }
         polygons.values.forEach { applyPolygon(it.native, it.source) }
         circles.values.forEach { applyCircle(it.native, it.source) }
+    }
+
+    /**
+     * Google takes a polyline width in screen pixels, so a width in metres on the ground only holds for one camera:
+     * it is converted again at every move. MapKit instead strokes in map points and needs no such follow-up.
+     */
+    fun onCameraMoved() {
+        lines.values.forEach { if (it.source.widthInMeters == true) applyLine(it.native, it.source) }
     }
 
     private fun <P, N> sync(
@@ -87,30 +97,34 @@ class OverlayController(private val map: GoogleMap, private val density: Density
 
     private fun lineOptions(polyline: PPolyline, border: Boolean): PolylineOptions = PolylineOptions()
         .addAll(polyline.points.map { it.toLatLng() })
-        .width(LineStyle.width(polyline, border, density))
+        .width(LineStyle.width(polyline, border, density, zoom()))
         .color(LineStyle.color(polyline, border).toColorInt())
         .zIndex(LineStyle.zIndex(polyline, border))
         .startCap(polyline.cap.toCap())
         .endCap(polyline.cap.toCap())
         .jointType(polyline.join.toJointType())
-        .pattern(pattern(polyline))
+        .pattern(pattern(polyline.dashPattern))
         .geodesic(polyline.geodesic)
         .clickable(false)
 
     private fun applyLine(native: Polyline, polyline: PPolyline, border: Boolean) {
         native.points = polyline.points.map { it.toLatLng() }
-        native.width = LineStyle.width(polyline, border, density)
+        native.width = LineStyle.width(polyline, border, density, zoom())
         native.color = LineStyle.color(polyline, border).toColorInt()
         native.zIndex = LineStyle.zIndex(polyline, border)
         native.startCap = polyline.cap.toCap()
         native.endCap = polyline.cap.toCap()
         native.jointType = polyline.join.toJointType()
-        native.pattern = pattern(polyline)
+        native.pattern = pattern(polyline.dashPattern)
         native.isGeodesic = polyline.geodesic
     }
 
-    private fun pattern(polyline: PPolyline): List<PatternItem>? =
-        LineStyle.dashes(polyline, density)?.mapIndexed { index, length -> if (index % 2 == 0) Dash(length) else Gap(length) }
+    private fun zoom(): Float? = runCatching { map.cameraPosition.zoom }.getOrNull()
+
+    private fun pattern(dashPattern: List<Double>?): List<PatternItem>? =
+        LineStyle.dashes(dashPattern, density)?.mapIndexed { index, length ->
+            if (index % 2 == 0) Dash(length) else Gap(length)
+        }
 
     private fun addPolygon(polygon: PPolygon): Polygon {
         val options = PolygonOptions()
@@ -118,6 +132,8 @@ class OverlayController(private val map: GoogleMap, private val density: Density
             .fillColor(polygon.fillColorArgb.toColorInt())
             .strokeColor(polygon.strokeColorArgb.toColorInt())
             .strokeWidth(density.px(polygon.strokeWidth))
+            .strokeJointType((polygon.join ?: PStrokeJoin.ROUND).toJointType())
+            .strokePattern(pattern(polygon.dashPattern))
             .zIndex(polygon.zIndex.toFloat())
             .clickable(false)
         polygon.holes.forEach { hole -> options.addHole(hole.map { it.toLatLng() }) }
@@ -130,6 +146,8 @@ class OverlayController(private val map: GoogleMap, private val density: Density
         native.fillColor = polygon.fillColorArgb.toColorInt()
         native.strokeColor = polygon.strokeColorArgb.toColorInt()
         native.strokeWidth = density.px(polygon.strokeWidth)
+        native.strokeJointType = (polygon.join ?: PStrokeJoin.ROUND).toJointType()
+        native.strokePattern = pattern(polygon.dashPattern)
         native.zIndex = polygon.zIndex.toFloat()
     }
 
@@ -156,8 +174,23 @@ class OverlayController(private val map: GoogleMap, private val density: Density
 
 /** A polyline's border is a second, wider line beneath it: `width + borderWidth` wide in total, at `zIndex - 0.5`. */
 object LineStyle {
-    fun width(polyline: PPolyline, border: Boolean, density: Density): Float =
-        density.px(if (border) polyline.width + polyline.borderWidth else polyline.width)
+    /**
+     * Logical pixels, or metres on the ground converted at [zoom] when the line asked for it (flutter_map's
+     * `useStrokeWidthInMeter`). Without a zoom the metres are drawn as pixels: the next camera move corrects it.
+     */
+    fun width(polyline: PPolyline, border: Boolean, density: Density, zoom: Float? = null): Float {
+        val value = if (border) polyline.width + polyline.borderWidth else polyline.width
+        if (polyline.widthInMeters != true || zoom == null) return density.px(value)
+        val metersPerPixel = metersPerPixel(meanLatitude(polyline), zoom)
+        return if (metersPerPixel > 0) density.px(value / metersPerPixel) else density.px(value)
+    }
+
+    /** Web Mercator metres per logical pixel, the same scale the core uses to size a circle. */
+    private fun metersPerPixel(latitude: Double, zoom: Float): Double =
+        156543.03392 * cos(Math.toRadians(latitude)) / 2.0.pow(zoom.toDouble())
+
+    private fun meanLatitude(polyline: PPolyline): Double =
+        if (polyline.points.isEmpty()) 0.0 else polyline.points.sumOf { it.latitude } / polyline.points.size
 
     fun color(polyline: PPolyline, border: Boolean): Long = if (border) polyline.borderColorArgb else polyline.colorArgb
 
@@ -165,8 +198,8 @@ object LineStyle {
         (if (border) polyline.zIndex - 0.5 else polyline.zIndex).toFloat()
 
     /** Dash, gap, dash… in physical pixels; Google needs pairs, so an odd pattern is repeated once. */
-    fun dashes(polyline: PPolyline, density: Density): List<Float>? {
-        val dashes = polyline.dashPattern?.takeIf { it.isNotEmpty() } ?: return null
+    fun dashes(dashPattern: List<Double>?, density: Density): List<Float>? {
+        val dashes = dashPattern?.takeIf { it.isNotEmpty() } ?: return null
         val even = if (dashes.size % 2 == 0) dashes else dashes + dashes
         return even.map { density.px(it) }
     }

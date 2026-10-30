@@ -7,7 +7,6 @@ import '../layer/polygon_layer/polygon.dart';
 import '../layer/polyline_layer/polyline.dart';
 import '../native/native_params.dart';
 import 'camera/camera_math.dart';
-import 'camera/map_camera.dart';
 import 'flutter_map_passthrough.dart';
 import 'layer_registry.dart';
 import 'options/map_options.dart';
@@ -172,10 +171,12 @@ PlatformPolygon toPlatformPolygon(Polygon polygon, String id, double zIndex) => 
   geodesic: polygon.nativeParams?.android?.geodesic ?? false,
 );
 
-PlatformCircle toPlatformCircle(CircleMarker circle, String id, double zIndex, MapCamera camera) => PlatformCircle(
+/// A metre-radius [circle] as a native circle. A pixel radius is not one: `CircleLayer` publishes it as a marker
+/// showing a rasterised disc, so that it keeps its size on screen without depending on the camera.
+PlatformCircle toPlatformCircle(CircleMarker circle, String id, double zIndex) => PlatformCircle(
   id: id,
   center: circle.point,
-  radiusMeters: circle.useRadiusInMeter ? circle.radius : circle.radius * camera.metersPerPixel(circle.point.latitude),
+  radiusMeters: circle.radius,
   fillColor: circle.color,
   strokeColor: circle.borderColor,
   strokeWidth: circle.borderStrokeWidth,

@@ -86,3 +86,41 @@ int countPixelsWithHue(
   }
   return (h: h < 0 ? h + 360 : h, s: s, v: v);
 }
+
+/// Whether the pixel at ([x], [y]) is opaque enough and near [color] on every channel.
+bool pixelNear(RgbaImage image, int x, int y, ui.Color color, {int tolerance = 60, int minAlpha = 128}) {
+  if (x < 0 || y < 0 || x >= image.width || y >= image.height) return false;
+  final i = (y * image.width + x) * 4;
+  final argb = color.toARGB32();
+  return image.pixels[i + 3] >= minAlpha &&
+      (image.pixels[i] - ((argb >> 16) & 0xFF)).abs() <= tolerance &&
+      (image.pixels[i + 1] - ((argb >> 8) & 0xFF)).abs() <= tolerance &&
+      (image.pixels[i + 2] - (argb & 0xFF)).abs() <= tolerance;
+}
+
+/// Where each unbroken run of [color] starts and how long it is, in physical pixels, along a line of the image.
+/// Measuring a stroke across its own direction is how its drawn width is read back from a snapshot.
+List<({int start, int length})> runsAlong(
+  RgbaImage image,
+  ui.Color color, {
+  required int from,
+  required int to,
+  int? column,
+  int? row,
+  int tolerance = 60,
+}) {
+  assert((column == null) != (row == null), 'runsAlong scans either a column or a row');
+  final runs = <({int start, int length})>[];
+  var start = -1;
+  for (var i = from; i <= to; i++) {
+    final hit = pixelNear(image, column ?? i, row ?? i, color, tolerance: tolerance);
+    if (hit && start < 0) {
+      start = i;
+    } else if (!hit && start >= 0) {
+      runs.add((start: start, length: i - start));
+      start = -1;
+    }
+  }
+  if (start >= 0) runs.add((start: start, length: to + 1 - start));
+  return runs;
+}

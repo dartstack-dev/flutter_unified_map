@@ -15,6 +15,7 @@ Widget polylineLayer(List<PlatformPolyline> polylines) => PolylineLayer(
           pattern: _pattern(line.dashPattern),
           strokeCap: _cap(line.cap),
           strokeJoin: _join(line.join),
+          useStrokeWidthInMeter: line.widthInMeters,
         ),
   ],
 );
@@ -29,6 +30,9 @@ Widget polygonLayer(List<PlatformPolygon> polygons) => PolygonLayer(
           color: polygon.fillColor,
           borderColor: polygon.strokeColor,
           borderStrokeWidth: polygon.strokeWidth,
+          pattern: _pattern(polygon.dashPattern),
+          strokeCap: _cap(polygon.cap),
+          strokeJoin: _join(polygon.join),
         ),
   ],
 );

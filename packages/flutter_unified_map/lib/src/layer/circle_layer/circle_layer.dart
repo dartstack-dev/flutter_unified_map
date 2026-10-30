@@ -1,10 +1,11 @@
 import 'package:flutter/widgets.dart';
 
 import '../../map/conversions.dart';
-import '../../map/map_layer_host.dart';
+import '../marker_layer/marker_publisher.dart';
 import '../shared/hit_test.dart';
 import '../shared/layer_hit_result.dart';
 import '../shared/map_layer_state.dart';
+import 'circle_icon.dart';
 import 'circle_marker.dart';
 
 /// flutter_map's `CircleLayer`. [optimizeRadiusInMeters] tunes flutter_map's painter and only applies on the
@@ -21,15 +22,7 @@ class CircleLayer<R extends Object> extends StatefulWidget {
 }
 
 class _CircleLayerState<R extends Object> extends MapLayerState<CircleLayer<R>> {
-  @override
-  void attachHost(MapLayerHost host) => host.idleCamera.addListener(_onIdle);
-
-  @override
-  void detachHost(MapLayerHost host) => host.idleCamera.removeListener(_onIdle);
-
-  void _onIdle() {
-    if (widget.circles.any((c) => !c.useRadiusInMeter)) sync();
-  }
+  late final _publisher = MarkerPublisher(layerId);
 
   var _synced = <CircleMarker<R>>[];
 
@@ -40,22 +33,51 @@ class _CircleLayerState<R extends Object> extends MapLayerState<CircleLayer<R>> 
   @override
   void sync() {
     _synced = List.of(widget.circles);
-    final camera = host.camera;
     final ids = [for (final (i, circle) in widget.circles.indexed) objectId(circle.key, i)];
     assert(ids.toSet().length == ids.length, 'CircleLayer: two circles have the same key');
+    final layerZIndex = host.registry.zIndexOf(layerId);
+    final shapes = <(CircleMarker<R>, String, double)>[];
+    final markers = <MarkerSpec>[];
+    for (var i = 0; i < widget.circles.length; i++) {
+      final circle = widget.circles[i];
+      final zIndex = host.registry.shapeZIndexOf(layerId, i, widget.circles.length);
+      if (circle.useRadiusInMeter) {
+        shapes.add((circle, ids[i], zIndex));
+      } else {
+        markers.add(
+          MarkerSpec(
+            id: ids[i],
+            position: circle.point,
+            iconKey: circleIconKey(circle),
+            child: CircleIcon(
+              radius: circle.radius,
+              color: circle.color,
+              borderStrokeWidth: circle.borderStrokeWidth,
+              borderColor: circle.borderColor,
+            ),
+            size: Size.square(circleIconExtent(circle)),
+            zIndex: zIndex - layerZIndex,
+            // A circle is not a marker: taps on it belong to the layer's hit notifier and to `MapOptions.onTap`,
+            // resolved in Dart like the ones on a metre circle.
+            tappable: false,
+          ),
+        );
+      }
+    }
     host.registry.setCircles(layerId, [
-      for (var i = 0; i < widget.circles.length; i++)
-        toPlatformCircle(
-          widget.circles[i],
-          ids[i],
-          host.registry.shapeZIndexOf(layerId, i, widget.circles.length),
-          camera,
-        ),
+      for (final (circle, id, zIndex) in shapes) toPlatformCircle(circle, id, zIndex),
     ]);
+    _publisher.publish(host, markers);
     registerHitTester(
       this,
       widget.hitNotifier,
       (camera, point) => [for (final circle in hitCircles(camera, widget.circles, point)) circle.hitValue],
     );
+  }
+
+  @override
+  void dispose() {
+    _publisher.dispose();
+    super.dispose();
   }
 }

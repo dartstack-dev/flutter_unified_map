@@ -99,7 +99,7 @@ final class OverlayController {
       {
         shape.source = polygon
         polygons[polygon.id] = shape
-        style(shape.renderer, fill: polygon.fillColorArgb, stroke: polygon.strokeColorArgb, width: polygon.strokeWidth)
+        style(shape.renderer, polygon)
         continue
       }
       let previous = polygons[polygon.id]
@@ -116,7 +116,7 @@ final class OverlayController {
       {
         shape.source = circle
         circles[circle.id] = shape
-        style(shape.renderer, fill: circle.fillColorArgb, stroke: circle.strokeColorArgb, width: circle.strokeWidth)
+        style(shape.renderer, circle)
         continue
       }
       let previous = circles[circle.id]
@@ -132,23 +132,29 @@ final class OverlayController {
   }
 
   private static func sameGeometry(_ a: PPolyline, _ b: PPolyline) -> Bool {
-    a.points == b.points && a.geodesic == b.geodesic && a.zIndex == b.zIndex && (a.borderWidth > 0) == (b.borderWidth > 0)
+    a.points == b.points && a.geodesic == b.geodesic && a.zIndex == b.zIndex
+      && (a.borderWidth > 0) == (b.borderWidth > 0) && (a.widthInMeters == true) == (b.widthInMeters == true)
   }
 
   private func addLine(_ polyline: PPolyline) {
     var border: (MKPolyline, MKPolylineRenderer)?
     if polyline.borderWidth > 0 {
       let overlay = makePolyline(polyline)
-      let renderer = MKPolylineRenderer(polyline: overlay)
+      let renderer = Self.makeRenderer(overlay, polyline)
       style(renderer, polyline, color: polyline.borderColorArgb, width: polyline.width + polyline.borderWidth)
       stack.insert(overlay, zIndex: polyline.zIndex - 0.5, renderer: renderer)
       border = (overlay, renderer)
     }
     let main = makePolyline(polyline)
-    let renderer = MKPolylineRenderer(polyline: main)
+    let renderer = Self.makeRenderer(main, polyline)
     style(renderer, polyline, color: polyline.colorArgb, width: polyline.width)
     stack.insert(main, zIndex: polyline.zIndex, renderer: renderer)
     lines[polyline.id] = Line(source: polyline, main: main, mainRenderer: renderer, border: border)
+  }
+
+  private static func makeRenderer(_ overlay: MKPolyline, _ polyline: PPolyline) -> MKPolylineRenderer {
+    polyline.widthInMeters == true
+      ? GroundWidthPolylineRenderer(polyline: overlay) : MKPolylineRenderer(polyline: overlay)
   }
 
   private func makePolyline(_ polyline: PPolyline) -> MKPolyline {
@@ -161,23 +167,51 @@ final class OverlayController {
   private func style(_ renderer: MKPolylineRenderer, _ polyline: PPolyline, color: Int64, width: Double) {
     renderer.strokeColor = platformColor(argb: color)
     renderer.lineWidth = CGFloat(width)
-    renderer.lineCap = polyline.cap.lineCap
-    renderer.lineJoin = polyline.join.lineJoin
-    if let dashes = polyline.dashPattern, !dashes.isEmpty {
-      let even = dashes.count % 2 == 0 ? dashes : dashes + dashes
-      renderer.lineDashPattern = even.map { NSNumber(value: $0) }
-    } else {
-      renderer.lineDashPattern = nil
-    }
+    (renderer as? GroundWidthPolylineRenderer)?.widthMeters = width
+    stroke(renderer, width: width, cap: polyline.cap, join: polyline.join, dashPattern: polyline.dashPattern)
     renderer.setNeedsDisplay()
   }
 
-  private func style(_ renderer: MKOverlayPathRenderer, fill: Int64, stroke: Int64, width: Double) {
-    renderer.fillColor = platformColor(argb: fill)
-    renderer.strokeColor = platformColor(argb: stroke)
-    renderer.lineWidth = CGFloat(width)
+  private func style(_ renderer: MKOverlayPathRenderer, _ polygon: PPolygon) {
+    renderer.fillColor = platformColor(argb: polygon.fillColorArgb)
+    renderer.strokeColor = platformColor(argb: polygon.strokeColorArgb)
+    renderer.lineWidth = CGFloat(polygon.strokeWidth)
+    stroke(
+      renderer, width: polygon.strokeWidth, cap: polygon.cap ?? .round, join: polygon.join ?? .round,
+      dashPattern: polygon.dashPattern)
     renderer.setNeedsDisplay()
   }
+
+  private func style(_ renderer: MKOverlayPathRenderer, _ circle: PCircle) {
+    renderer.fillColor = platformColor(argb: circle.fillColorArgb)
+    renderer.strokeColor = platformColor(argb: circle.strokeColorArgb)
+    renderer.lineWidth = CGFloat(circle.strokeWidth)
+    renderer.setNeedsDisplay()
+  }
+
+  /// Core Graphics puts a line cap on each dash, so a round or square cap makes every painted run `width` longer
+  /// and every gap that much shorter, while Google draws its dashes square-ended. The lengths are compensated here
+  /// so that both platforms paint the same runs from the same pattern.
+  private func stroke(
+    _ renderer: MKOverlayPathRenderer, width: Double, cap: PStrokeCap, join: PStrokeJoin, dashPattern: [Double]?
+  ) {
+    renderer.lineCap = cap.lineCap
+    renderer.lineJoin = join.lineJoin
+    renderer.miterLimit = Self.miterLimit
+    guard let dashes = dashPattern, !dashes.isEmpty else {
+      renderer.lineDashPattern = nil
+      return
+    }
+    let even = dashes.count % 2 == 0 ? dashes : dashes + dashes
+    let extended = cap == .butt ? 0 : width
+    renderer.lineDashPattern = even.enumerated().map { index, length in
+      NSNumber(value: index % 2 == 0 ? max(length - extended, 0) : length + extended)
+    }
+  }
+
+  /// Flutter's default, so that a mitered corner is cut at the same angle as on the other backends; Core Graphics
+  /// would otherwise let it run to 10 times the line width and read as a much thicker stroke.
+  private static let miterLimit: CGFloat = 4
 
   private func removeLine(_ id: String) {
     guard let line = lines.removeValue(forKey: id) else { return }
@@ -197,7 +231,7 @@ final class OverlayController {
     }
     let overlay = MKPolygon(coordinates: &coordinates, count: coordinates.count, interiorPolygons: holes)
     let renderer = MKPolygonRenderer(polygon: overlay)
-    style(renderer, fill: polygon.fillColorArgb, stroke: polygon.strokeColorArgb, width: polygon.strokeWidth)
+    style(renderer, polygon)
     stack.insert(overlay, zIndex: polygon.zIndex, renderer: renderer)
     polygons[polygon.id] = Shape(source: polygon, overlay: overlay, renderer: renderer)
   }
@@ -210,7 +244,7 @@ final class OverlayController {
   private func addCircle(_ circle: PCircle) {
     let overlay = MKCircle(center: circle.center.coordinate, radius: circle.radiusMeters)
     let renderer = MKCircleRenderer(circle: overlay)
-    style(renderer, fill: circle.fillColorArgb, stroke: circle.strokeColorArgb, width: circle.strokeWidth)
+    style(renderer, circle)
     stack.insert(overlay, zIndex: circle.zIndex, renderer: renderer)
     circles[circle.id] = Shape(source: circle, overlay: overlay, renderer: renderer)
   }
@@ -218,5 +252,19 @@ final class OverlayController {
   private func removeCircle(_ id: String) {
     guard let shape = circles.removeValue(forKey: id) else { return }
     stack.remove(shape.overlay)
+  }
+}
+
+
+/// A polyline whose width is metres on the ground (flutter_map's `useStrokeWidthInMeter`): the renderer strokes in
+/// map points, so the width is converted at every draw and the line keeps its ground width at every zoom.
+final class GroundWidthPolylineRenderer: MKPolylineRenderer {
+  var widthMeters: Double = 0
+
+  override func applyStrokeProperties(to context: CGContext, atZoomScale zoomScale: MKZoomScale) {
+    super.applyStrokeProperties(to: context, atZoomScale: zoomScale)
+    let metersPerMapPoint = MKMetersPerMapPointAtLatitude(polyline.coordinate.latitude)
+    guard metersPerMapPoint > 0, widthMeters > 0 else { return }
+    context.setLineWidth(CGFloat(widthMeters / metersPerMapPoint))
   }
 }

@@ -65,7 +65,10 @@ class UnifiedMapView(
     private val moveFrame = Choreographer.FrameCallback {
         moveFramePending = false
         val map = map
-        if (map != null && !disposed) events.onCameraMove(viewId, map.cameraPosition.toPCamera())
+        if (map != null && !disposed) {
+            overlays?.onCameraMoved()
+            events.onCameraMove(viewId, map.cameraPosition.toPCamera())
+        }
     }
 
     private val pendingMoves = HashSet<CancellableContinuation<Unit>>()
@@ -260,6 +263,7 @@ class UnifiedMapView(
             }
             moving = false
             movingByGesture = false
+            overlays?.onCameraMoved()
             events.onCameraIdle(viewId, map.cameraPosition.toPCamera())
             // The SDK calls a loaded callback only once; while in error, a new camera may load and clear it.
             if (load.failed) map.setOnMapLoadedCallback(loadedCallback)
