@@ -1,3 +1,7 @@
+## 1.1.0
+
+- Polygons pass their `cap`, `join` and `dashPattern` to flutter_map, and polylines pass `useStrokeWidthInMeter`, which were dropped.
+
 ## 1.0.0
 
 - Initial release: the `flutter_unified_map` implementation for web, Windows, Linux and widget tests, drawn with flutter_map 8.

@@ -51,14 +51,13 @@ void main() {
     expect(_isPng(raster!.bytes), isTrue);
   });
 
-  Future<List<int>> pixelAt(WidgetTester tester, Uint8List png, int x, int y) async =>
-      (await tester.runAsync(() async {
-        final codec = await ui.instantiateImageCodec(png);
-        final frame = await codec.getNextFrame();
-        final data = await frame.image.toByteData();
-        final offset = (y * frame.image.width + x) * 4;
-        return data!.buffer.asUint8List().sublist(offset, offset + 4);
-      }))!;
+  Future<List<int>> pixelAt(WidgetTester tester, Uint8List png, int x, int y) async => (await tester.runAsync(() async {
+    final codec = await ui.instantiateImageCodec(png);
+    final frame = await codec.getNextFrame();
+    final data = await frame.image.toByteData();
+    final offset = (y * frame.image.width + x) * 4;
+    return data!.buffer.asUint8List().sublist(offset, offset + 4);
+  }))!;
 
   Future<List<int>> firstPixel(WidgetTester tester, Uint8List png) => pixelAt(tester, png, 0, 0);
 
@@ -90,11 +89,12 @@ void main() {
       () => WidgetRasterizer.render(const _LoadedColor(), logicalSize: const Size(4, 4), pixelRatio: 1),
     );
     expect(raster!.settled, isTrue);
-    expect(
-      await firstPixel(tester, raster.bytes),
-      [0, 0xFF, 0, 0xFF],
-      reason: 'nothing was scheduled while the load was in flight, and the first capture painted nothing',
-    );
+    expect(await firstPixel(tester, raster.bytes), [
+      0,
+      0xFF,
+      0,
+      0xFF,
+    ], reason: 'nothing was scheduled while the load was in flight, and the first capture painted nothing');
   });
 
   testWidgets('a widget that paints part of itself first is captured once the rest arrived', (tester) async {
@@ -103,11 +103,12 @@ void main() {
     );
     expect(raster!.settled, isTrue);
     expect(await pixelAt(tester, raster.bytes, 0, 0), [0xFF, 0, 0, 0xFF], reason: 'the half painted at once');
-    expect(
-      await pixelAt(tester, raster.bytes, 0, 3),
-      [0, 0xFF, 0, 0xFF],
-      reason: 'the half that arrived later: the first capture was not blank, so it used to end the settling',
-    );
+    expect(await pixelAt(tester, raster.bytes, 0, 3), [
+      0,
+      0xFF,
+      0,
+      0xFF,
+    ], reason: 'the half that arrived later: the first capture was not blank, so it used to end the settling');
   });
 
   testWidgets('a widget that never settles is reported at the deadline', (tester) async {
@@ -213,8 +214,7 @@ class _LoadedColor extends StatelessWidget {
   @override
   Widget build(BuildContext context) => FutureBuilder<Color>(
     future: Future.delayed(const Duration(milliseconds: 60), () => const Color(0xFF00FF00)),
-    builder: (context, snapshot) =>
-        snapshot.hasData ? ColoredBox(color: snapshot.data!) : const SizedBox.shrink(),
+    builder: (context, snapshot) => snapshot.hasData ? ColoredBox(color: snapshot.data!) : const SizedBox.shrink(),
   );
 }
 
@@ -226,7 +226,9 @@ class _PartialPaint extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Column(
     children: [
-      const Expanded(child: SizedBox.expand(child: ColoredBox(color: Color(0xFFFF0000)))),
+      const Expanded(
+        child: SizedBox.expand(child: ColoredBox(color: Color(0xFFFF0000))),
+      ),
       Expanded(
         child: FutureBuilder<Color>(
           future: Future.delayed(const Duration(milliseconds: 60), () => const Color(0xFF00FF00)),

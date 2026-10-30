@@ -1,3 +1,9 @@
+## 1.1.0
+
+- A `CircleMarker` with a pixel radius is drawn as a rasterised disc marker, as its documentation already said, instead of a native circle whose metre radius ballooned during a pinch; it is not tappable natively and draws in the marker plane.
+- Strokes come out the same width on both native maps: Apple's dash pattern is compensated for the per-dash line cap, polygons carry their `cap`, `join` and `dashPattern` to both backends, Apple pins `miterLimit` to Flutter's 4, and `Polyline.useStrokeWidthInMeter` is implemented everywhere instead of being accepted and ignored.
+- Marker icons are captured only once their widget has settled: `WidgetRasterizer.render` returns a `RasterizedWidget` saying so instead of the bytes alone, rasterises at most 4 widgets at a time, and `IconCache` renders an unsettled icon again on the next publish rather than keeping a wrong bitmap for the life of the map.
+
 ## 1.0.0
 
 - Initial release.

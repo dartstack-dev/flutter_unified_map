@@ -1,6 +1,6 @@
 name: flutter_unified_map_flutter_map
 description: Pure Dart implementation of flutter_unified_map on flutter_map, used on web, Windows and Linux and in tests.
-version: 1.0.0
+version: 1.1.0
 repository: https://github.com/dartstack-dev/flutter_unified_map
 homepage: https://dartstack.dev/unified_map
 documentation: https://dartstack.dev/unified_map/latest/getting-started/overview
@@ -21,7 +21,7 @@ dependencies:
   flutter_map: ^8.3.1
   flutter_web_plugins:
     sdk: flutter
-  flutter_unified_map_platform_interface: ^1.0.0
+  flutter_unified_map_platform_interface: ^1.1.0
 
 dev_dependencies:
   flutter_lints: ^6.0.0

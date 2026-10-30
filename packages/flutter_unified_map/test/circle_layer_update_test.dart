@@ -49,9 +49,7 @@ void main() {
 
   testWidgets('a pixel radius is a marker showing a rasterised disc, not a native circle', (tester) async {
     await tester.pumpWidget(
-      pixelCircles(const [
-        CircleMarker(point: LatLng(10, 20), radius: 6, borderStrokeWidth: 4, key: ValueKey('dot')),
-      ]),
+      pixelCircles(const [CircleMarker(point: LatLng(10, 20), radius: 6, borderStrokeWidth: 4, key: ValueKey('dot'))]),
     );
     fake.ready();
     await settle(tester);
@@ -64,9 +62,7 @@ void main() {
   });
 
   testWidgets('a pixel circle is left alone when the camera moves', (tester) async {
-    await tester.pumpWidget(
-      pixelCircles(const [CircleMarker(point: LatLng(0, 0), radius: 8, key: ValueKey('dot'))]),
-    );
+    await tester.pumpWidget(pixelCircles(const [CircleMarker(point: LatLng(0, 0), radius: 8, key: ValueKey('dot'))]));
     fake.ready(camera: const PlatformCamera(center: LatLng(0, 0), zoom: 10));
     await settle(tester);
     final before = fake.markers.values.single;

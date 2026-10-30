@@ -1,3 +1,9 @@
+## 1.1.0
+
+- `PPolyline.widthInMeters` is honoured: a ground-width line strokes in map points through `GroundWidthPolylineRenderer`, and a snapshot converts that width back to points at its zoom.
+- Dash patterns come out the length they were given: Core Graphics puts the line cap on each dash, so every on length is shortened by the stroke width and every gap lengthened by it when the cap is not butt.
+- Polygons and circles apply their `cap`, `join` and `dashPattern`, which were dropped, and `miterLimit` is pinned to Flutter's 4 instead of Core Graphics' 10, which turned a sharp corner into a spike.
+
 ## 1.0.0
 
 - Initial release: `flutter_unified_map` on Apple MapKit for iOS 15+ and macOS 12+.

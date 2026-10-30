@@ -1,3 +1,8 @@
+## 1.1.0
+
+- `PPolyline.widthInMeters` is honoured: Google takes a width in screen pixels, so a ground width is converted again at every camera move.
+- Polygons apply their `join` and `dashPattern`, which were dropped.
+
 ## 1.0.0
 
 - Initial release.
