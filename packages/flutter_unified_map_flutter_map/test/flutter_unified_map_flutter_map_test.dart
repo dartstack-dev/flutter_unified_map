@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/gestures.dart' show PointerDeviceKind;
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:flutter_map/flutter_map.dart' as fm;
 import 'package:flutter_test/flutter_test.dart';
@@ -465,7 +465,13 @@ void main() {
     final rotation = flutterMap.options.interactionOptions.cursorKeyboardRotationOptions;
     expect(rotation.isKeyTrigger?.call(LogicalKeyboardKey.control), isFalse);
 
-    await map.platform.updateOptions(1, noBaseMapOptions);
+    // Changing the double-tap flags makes flutter_map restart its tap timer asynchronously.
+    await map.platform.updateOptions(
+      1,
+      noBaseMapOptions.copyWith(
+        interaction: const PlatformInteraction(flags: PlatformInteraction.drag | PlatformInteraction.rotate),
+      ),
+    );
     await tester.pump();
     final updated = tester.widget<fm.FlutterMap>(find.byType(fm.FlutterMap));
     expect(fm.InteractiveFlag.hasDrag(updated.options.interactionOptions.flags), isTrue);

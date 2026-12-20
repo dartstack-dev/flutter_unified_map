@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import 'map_error.dart';
 
@@ -48,39 +48,50 @@ class MapErrorView extends StatelessWidget {
         ),
       );
     }
+    final icon = error.code == MapErrorCode.apiKeyMissing ? Icons.key_off_outlined : Icons.map_outlined;
     return ColoredBox(
       color: scheme.surface.withValues(alpha: 0.92),
-      child: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 420),
-          child: Padding(
-            padding: const EdgeInsets.all(24),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(
-                  error.code == MapErrorCode.apiKeyMissing ? Icons.key_off_outlined : Icons.map_outlined,
-                  size: 40,
-                  color: scheme.error,
-                ),
-                const SizedBox(height: 12),
-                Text(error.title, textAlign: TextAlign.center, style: theme.textTheme.titleMedium),
-                if (error.message.isNotEmpty) ...[
-                  const SizedBox(height: 8),
-                  SelectableText(
-                    error.message,
-                    textAlign: TextAlign.center,
-                    style: theme.textTheme.bodyMedium?.copyWith(color: scheme.onSurfaceVariant),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          // Small maps (previews, cards) only get the icon and the title. The scroll view clips whatever still
+          // does not fit instead of throwing an overflow.
+          final small = constraints.maxHeight < 240;
+          return Center(
+            child: SingleChildScrollView(
+              physics: const NeverScrollableScrollPhysics(),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 420),
+                child: Padding(
+                  padding: EdgeInsets.all(small ? 12 : 24),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(icon, size: small ? 28 : 40, color: scheme.error),
+                      SizedBox(height: small ? 8 : 12),
+                      Text(
+                        error.title,
+                        textAlign: TextAlign.center,
+                        style: small ? theme.textTheme.titleSmall : theme.textTheme.titleMedium,
+                      ),
+                      if (!small && error.message.isNotEmpty) ...[
+                        const SizedBox(height: 8),
+                        SelectableText(
+                          error.message,
+                          textAlign: TextAlign.center,
+                          style: theme.textTheme.bodyMedium?.copyWith(color: scheme.onSurfaceVariant),
+                        ),
+                      ],
+                      if (!small && error.hint.isNotEmpty) ...[
+                        const SizedBox(height: 8),
+                        SelectableText(error.hint, textAlign: TextAlign.center, style: theme.textTheme.bodySmall),
+                      ],
+                    ],
                   ),
-                ],
-                if (error.hint.isNotEmpty) ...[
-                  const SizedBox(height: 8),
-                  SelectableText(error.hint, textAlign: TextAlign.center, style: theme.textTheme.bodySmall),
-                ],
-              ],
+                ),
+              ),
             ),
-          ),
-        ),
+          );
+        },
       ),
     );
   }

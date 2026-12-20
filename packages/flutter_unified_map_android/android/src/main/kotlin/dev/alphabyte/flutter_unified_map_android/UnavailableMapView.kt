@@ -48,6 +48,8 @@ class UnavailableMapView(
 
     override fun registerIcons(icons: List<PIcon>) {}
 
+    override fun unregisterIcons(keys: List<String>) {}
+
     override fun updateMarkers(
         added: List<PMarker>,
         changed: List<PMarker>,

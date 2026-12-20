@@ -71,6 +71,12 @@ class MapCamera {
       maybeOf(context) ??
       (throw StateError('`MapCamera.of()` should not be called outside a `UnifiedMap` and its descendants'));
 
+  /// The camera's rotation; widgets depending on this rebuild only when the rotation changes, not on every pan.
+  static double? maybeRotationOf(BuildContext context) => UnifiedMapInheritedModel.maybeRotationOf(context);
+
+  /// The camera's zoom; widgets depending on this rebuild only when the zoom changes, not on every pan.
+  static double? maybeZoomOf(BuildContext context) => UnifiedMapInheritedModel.maybeZoomOf(context);
+
   /// Bounds covering the four corners of the (possibly rotated) view, world-safe across the antimeridian.
   LatLngBounds get visibleBounds => _bounds ??= _computeVisibleBounds();
 

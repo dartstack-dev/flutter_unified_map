@@ -10,7 +10,7 @@ See the [repository README](https://github.com/dartstack-dev/flutter_unified_map
 | Geometry, camera fitted to the route | <img src="https://raw.githubusercontent.com/dartstack-dev/flutter_unified_map/main/screenshots/geometry-route-ios.png" alt="The geometry scene: pins, shapes and the Paris → Lyon → Marseille route filling the view" height="500"> | <img src="https://raw.githubusercontent.com/dartstack-dev/flutter_unified_map/main/screenshots/geometry-route-android.png" alt="The geometry scene on Google Maps: pins, shapes and the Paris → Lyon → Marseille route filling the view" height="500"> |
 
 ```dart
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_unified_map/flutter_unified_map.dart';
 
 UnifiedMap(
@@ -43,14 +43,15 @@ animated split and merge). Packages that add their own layers build on `package:
 
 ```yaml
 dependencies:
-  flutter_unified_map: ^1.0.0
+  flutter_unified_map: ^1.2.0
+  material_ui: ^1.14.0
 ```
 
 The platform packages (`flutter_unified_map_android`, `flutter_unified_map_apple`, `flutter_unified_map_flutter_map`) are endorsed and
 picked automatically; do not add them yourself.
 
-> Until the packages are published, depend on a local clone with a path dependency **and** override every federated
-> package, otherwise pub looks for them on pub.dev:
+> To depend on a local clone, use a path dependency **and** override every federated
+> package:
 >
 > ```yaml
 > dependencies:

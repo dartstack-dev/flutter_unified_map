@@ -1,10 +1,10 @@
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_unified_map/src/raster/icon_cache.dart';
-import 'package:flutter_unified_map/flutter_unified_map.dart';
+import 'package:flutter_unified_map/src/raster/widget_rasterizer.dart';
 
 bool _isPng(Uint8List bytes) =>
     bytes.length > 8 && bytes[0] == 0x89 && bytes[1] == 0x50 && bytes[2] == 0x4E && bytes[3] == 0x47;
@@ -166,6 +166,161 @@ void main() {
     expect(cache.length, 2);
     expect(cache.lookup('a', const Size(10, 10), 1), isNull);
     expect(cache.lookup('c', const Size(10, 10), 1), isNotNull);
+  });
+
+  testWidgets('the queue starts the most urgent render first, ahead ones last, and drops one no longer wanted', (
+    tester,
+  ) async {
+    final started = await tester.runAsync(() async {
+      final started = <String>[];
+      Widget recorder(String name) => Builder(
+        builder: (context) {
+          if (!started.contains(name)) started.add(name);
+          return const ColoredBox(color: Color(0xFF00FF00));
+        },
+      );
+      Future<RasterizedWidget> render(Widget child, {RenderRequest? request, int settleMillis = 2000}) =>
+          WidgetRasterizer.render(
+            child,
+            logicalSize: const Size(4, 4),
+            pixelRatio: 1,
+            settleTime: Duration(milliseconds: settleMillis),
+            request: request,
+          );
+
+      final blockers = [
+        for (var i = 0; i < WidgetRasterizer.maxConcurrentRenders; i++)
+          render(const _NeverSettles(), settleMillis: 120),
+      ];
+      var wanted = true;
+      final ahead = render(recorder('ahead'), request: RenderRequest(priority: IconPriority.ahead));
+      final background = render(recorder('background'), request: RenderRequest(priority: IconPriority.background));
+      final dropped = expectLater(
+        render(recorder('dropped'), request: RenderRequest(isWanted: () => wanted)),
+        throwsA(isA<RasterizationCancelled>()),
+      );
+      final visible = render(recorder('visible'));
+      wanted = false;
+      await Future.wait(blockers);
+      await Future.wait([ahead, background, visible]);
+      await dropped;
+      return started;
+    });
+    expect(started, ['visible', 'background', 'ahead']);
+  });
+
+  testWidgets('renders wanted ahead of time leave a slot free for the others', (tester) async {
+    final started = await tester.runAsync(() async {
+      final started = <String>[];
+      Widget recorder(String name) => Builder(
+        builder: (context) {
+          if (!started.contains(name)) started.add(name);
+          return const ColoredBox(color: Color(0xFF00FF00));
+        },
+      );
+      Future<RasterizedWidget> render(Widget child, IconPriority priority, {int settleMillis = 2000}) =>
+          WidgetRasterizer.render(
+            child,
+            logicalSize: const Size(4, 4),
+            pixelRatio: 1,
+            settleTime: Duration(milliseconds: settleMillis),
+            request: RenderRequest(priority: priority),
+          );
+
+      final blockers = [
+        for (var i = 0; i < WidgetRasterizer.maxConcurrentAhead; i++)
+          render(const _NeverSettles(), IconPriority.ahead, settleMillis: 120),
+      ];
+      final lateAhead = render(recorder('late ahead'), IconPriority.ahead);
+      final visible = render(recorder('visible'), IconPriority.visible);
+      await Future.wait([...blockers, lateAhead, visible]);
+      return started;
+    });
+    expect(started, ['visible', 'late ahead']);
+  });
+
+  testWidgets('a decoration image is waited for, not only the color under it', (tester) async {
+    final pixel = await tester.runAsync(() async {
+      final red = await WidgetRasterizer.render(
+        const ColoredBox(color: Color(0xFFFF0000)),
+        logicalSize: const Size(40, 40),
+        pixelRatio: 1,
+      );
+      return WidgetRasterizer.render(
+        CircleAvatar(backgroundColor: Colors.white, backgroundImage: MemoryImage(red.bytes)),
+        logicalSize: const Size(40, 40),
+        pixelRatio: 1,
+      );
+    });
+    expect(await pixelAt(tester, pixel!.bytes, 20, 20), [0xFF, 0, 0, 0xFF]);
+  });
+
+  testWidgets('IconCache renders an icon wanted again while its cancelled render leaves the queue', (tester) async {
+    final cache = IconCache();
+    final icon = await tester.runAsync(() async {
+      final blockers = [
+        for (var i = 0; i < WidgetRasterizer.maxConcurrentRenders; i++)
+          WidgetRasterizer.render(
+            const _NeverSettles(),
+            logicalSize: const Size(4, 4),
+            pixelRatio: 1,
+            settleTime: const Duration(milliseconds: 120),
+          ),
+      ];
+      Future<Object?> resolve(String key, IconDemand demand) => cache
+          .resolve(
+            key: key,
+            child: const ColoredBox(color: Color(0xFF0000FF)),
+            size: const Size(4, 4),
+            pixelRatio: 1,
+            demand: demand,
+          )
+          .then<Object?>((icon) => icon, onError: (Object _) => null);
+      final first = IconDemand();
+      final dropped = resolve('back', first);
+      first.cancel();
+      final second = IconDemand();
+      final other = resolve('other', second);
+      final back = resolve('back', second);
+      await Future.wait([...blockers, dropped, other]);
+      return back;
+    });
+    expect(icon, isNotNull);
+  });
+
+  testWidgets('IconCache drops a queued render once every demand for it is cancelled', (tester) async {
+    final cache = IconCache();
+    final outcome = await tester.runAsync(() async {
+      final blockers = [
+        for (var i = 0; i < WidgetRasterizer.maxConcurrentRenders; i++)
+          WidgetRasterizer.render(
+            const _NeverSettles(),
+            logicalSize: const Size(4, 4),
+            pixelRatio: 1,
+            settleTime: const Duration(milliseconds: 120),
+          ),
+      ];
+      const child = ColoredBox(color: Color(0xFF0000FF));
+      const size = Size(4, 4);
+      final first = IconDemand();
+      final second = IconDemand();
+      final lonely = IconDemand();
+      final shared = cache.resolve(key: 'shared', child: child, size: size, pixelRatio: 1, demand: first);
+      final sharedAgain = cache.resolve(key: 'shared', child: child, size: size, pixelRatio: 1, demand: second);
+      final alone = expectLater(
+        cache.resolve(key: 'alone', child: child, size: size, pixelRatio: 1, demand: lonely),
+        throwsA(isA<RasterizationCancelled>()),
+      );
+      first.cancel();
+      lonely.cancel();
+      await Future.wait(blockers);
+      final icon = await shared;
+      expect((await sharedAgain).key, icon.key);
+      await alone;
+      return cache.lookup('alone', size, 1);
+    });
+    expect(outcome, isNull, reason: 'the dropped icon was never rasterised');
+    expect(cache.lookup('shared', const Size(4, 4), 1), isNotNull, reason: 'still wanted by the second demand');
   });
 
   testWidgets('IconCache.clear drops renders still in flight', (tester) async {

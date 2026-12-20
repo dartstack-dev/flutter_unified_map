@@ -137,7 +137,9 @@ Future<void> checkItinerary(WidgetTester tester, SceneHarness h) async {
   expect(waypoints.map((m) => m.icon.key).toSet(), hasLength(1), reason: 'the three discs share one bitmap');
   final zoomBefore = h.camera.zoom;
   final iconBefore = waypoints.first.icon.key;
-  log('circles: 2 km circle and ${waypoints.length} waypoint discs of $discSize at zoom $zoomBefore (icon $iconBefore)');
+  log(
+    'circles: 2 km circle and ${waypoints.length} waypoint discs of $discSize at zoom $zoomBefore (icon $iconBefore)',
+  );
 }
 
 /// (d) `animatedFitCamera` on the route completes with MoveStart → Move → MoveEnd and leaves every route point

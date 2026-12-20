@@ -12,6 +12,7 @@ final _noCursorRotation = CursorKeyboardRotationOptions.disabled();
 /// keyboard options take the focus when the map appears, which native maps never do.
 InteractionOptions interactionOptions(PlatformInteraction interaction) => InteractionOptions(
   flags: interactiveFlags(interaction),
+  scrollZoomOptions: const ScrollZoomOptions.snap(),
   keyboardOptions: interaction.has(PlatformInteraction.drag)
       ? const KeyboardOptions(autofocus: false)
       : const KeyboardOptions.disabled(),

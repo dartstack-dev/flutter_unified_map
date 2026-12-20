@@ -1,7 +1,8 @@
 import 'dart:async';
+import 'dart:developer' show Timeline;
 
 import 'package:flutter/animation.dart' show Cubic, Curve, Curves;
-import 'package:flutter/foundation.dart' show VoidCallback;
+import 'package:flutter/foundation.dart' show VoidCallback, kReleaseMode, setEquals;
 import 'package:flutter/widgets.dart' show KeyedSubtree, Offset, ValueKey, Widget;
 import 'package:flutter_unified_map_platform_interface/flutter_unified_map_platform_interface.dart' hide Offset;
 import 'package:meta/meta.dart';
@@ -22,6 +23,10 @@ enum MapObjectKind { markers, polylines, polygons, circles, tileLayers, flutterM
 /// Positions follow [moveCurve], opacities [fadeInCurve] / [fadeOutCurve] (flutter_map_marker_cluster's
 /// `clusterExpandCurve` / `clusterCollapseCurve`, `fadeInCurve`, `fadeOutCurve`). A [Cubic] reaches every backend
 /// exactly; any other curve is sampled.
+///
+/// [animatedIds], when given, limits the animation to these object ids: the layer's other changes in the same push
+/// are applied at once, as an update without transition. Every backend animates frame by frame each marker of an
+/// animated update, so a layer that changes many markers out of sight keeps the animation to the ones that show.
 @immutable
 class MarkerTransition {
   final Duration duration;
@@ -30,6 +35,7 @@ class MarkerTransition {
   final Curve moveCurve;
   final Curve fadeInCurve;
   final Curve fadeOutCurve;
+  final Set<String>? animatedIds;
 
   const MarkerTransition({
     required this.duration,
@@ -38,17 +44,26 @@ class MarkerTransition {
     this.moveCurve = Curves.easeInOut,
     this.fadeInCurve = Curves.easeInOut,
     this.fadeOutCurve = Curves.easeInOut,
+    this.animatedIds,
   });
 
-  /// [other] applied after this one: its entries and curves win, the longer duration is kept.
-  MarkerTransition merge(MarkerTransition other) => MarkerTransition(
-    duration: other.duration > duration ? other.duration : duration,
-    appearFrom: {...appearFrom, ...other.appearFrom},
-    disappearTo: {...disappearTo, ...other.disappearTo},
-    moveCurve: other.moveCurve,
-    fadeInCurve: other.fadeInCurve,
-    fadeOutCurve: other.fadeOutCurve,
-  );
+  bool animates(String id) => animatedIds?.contains(id) ?? true;
+
+  /// [other] applied after this one: its entries and curves win, the longer duration is kept, and an id animated by
+  /// either stays animated.
+  MarkerTransition merge(MarkerTransition other) {
+    final ids = animatedIds;
+    final otherIds = other.animatedIds;
+    return MarkerTransition(
+      duration: other.duration > duration ? other.duration : duration,
+      appearFrom: {...appearFrom, ...other.appearFrom},
+      disappearTo: {...disappearTo, ...other.disappearTo},
+      moveCurve: other.moveCurve,
+      fadeInCurve: other.fadeInCurve,
+      fadeOutCurve: other.fadeOutCurve,
+      animatedIds: ids == null || otherIds == null ? null : {...ids, ...otherIds},
+    );
+  }
 
   @override
   bool operator ==(Object other) =>
@@ -58,11 +73,19 @@ class MarkerTransition {
       _sameMap(other.disappearTo, disappearTo) &&
       other.moveCurve == moveCurve &&
       other.fadeInCurve == fadeInCurve &&
-      other.fadeOutCurve == fadeOutCurve;
+      other.fadeOutCurve == fadeOutCurve &&
+      setEquals(other.animatedIds, animatedIds);
 
   @override
-  int get hashCode =>
-      Object.hash(duration, appearFrom.length, disappearTo.length, moveCurve, fadeInCurve, fadeOutCurve);
+  int get hashCode => Object.hash(
+    duration,
+    appearFrom.length,
+    disappearTo.length,
+    moveCurve,
+    fadeInCurve,
+    fadeOutCurve,
+    animatedIds?.length,
+  );
 
   @override
   String toString() =>
@@ -308,11 +331,12 @@ class LayerRegistry {
     final transitions = _markerTransitions;
     _markerTransitions = {};
     if (updates.isEmpty) return;
-    final animated = _only(updates, (id) => transitions.containsKey(_layerOf(id)));
+    bool animates(String id) => transitions[_layerOf(id)]?.animates(id) ?? false;
+    final animated = _only(updates, animates);
     final transition = _transitionFor(animated, transitions);
     final batches = transition == null
         ? [(updates, null)]
-        : [(_only(updates, (id) => !transitions.containsKey(_layerOf(id))), null), (animated, transition)];
+        : [(_only(updates, (id) => !animates(id)), null), (animated, transition)];
     _sentMarkers.inFlight = true;
     unawaited(_sendMarkers(platform, viewId, batches, transitions));
   }
@@ -329,8 +353,23 @@ class LayerRegistry {
     try {
       for (final (updates, transition) in batches) {
         if (updates.isEmpty) continue;
+        final sentAt = Timeline.now;
         await platform.updateMarkers(viewId, updates, transition: transition);
         sent.objects = _applied(sent.objects, updates);
+        if (!kReleaseMode) {
+          Timeline.instantSync(
+            'LayerRegistry.updateMarkers',
+            arguments: {
+              'added': updates.added.length,
+              'changed': updates.changed.length,
+              'removed': updates.removedIds.length,
+              'animated': transition != null,
+              'appearFrom': transition?.appearFrom.length ?? 0,
+              'disappearTo': transition?.disappearTo.length ?? 0,
+              'roundTripMicros': Timeline.now - sentAt,
+            },
+          );
+        }
       }
       sent.failures = 0;
     } catch (error, stack) {

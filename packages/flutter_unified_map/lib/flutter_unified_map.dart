@@ -1,3 +1,6 @@
+// flutter_map 8.4 deprecates the attribution API that this package intentionally mirrors.
+// ignore_for_file: deprecated_member_use
+
 /// Native maps for Flutter with flutter_map's API: Google Maps on Android, MapKit on iOS and macOS, flutter_map
 /// itself on web, Windows and Linux.
 ///
@@ -37,7 +40,6 @@ export 'package:flutter_map/flutter_map.dart'
         MultiFingerGesture,
         NetworkTileProvider,
         PatternFit,
-        // ignore: deprecated_member_use
         PolygonLabelPlacement,
         PolygonPainterFillMethod,
         PositionedTapController,

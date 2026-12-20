@@ -2,7 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
-import 'package:flutter/material.dart' show Theme;
+import 'package:material_ui/material_ui.dart' show Theme;
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_map/flutter_map.dart' show TapPosition;
@@ -308,7 +308,9 @@ class _UnifiedMapState extends State<UnifiedMap>
           ? MapEventSource.onMultiFinger
           : _moveSource;
       final id = _moving ? _moveId : _pendingId;
-      setState(() => _camera = next);
+      // No setState here: the camera reaches its dependents through [liveCamera] (see build), so a frame of
+      // camera does not relayout the whole map widget.
+      _camera = next;
       _liveCamera.value = next;
       final rotateOnly = next.rotation != old.rotation && next.center == old.center && next.zoom == old.zoom;
       _emit(
@@ -409,11 +411,10 @@ class _UnifiedMapState extends State<UnifiedMap>
     });
   }
 
-  /// Updates [liveCamera] after the frame: called while building, where its listeners may not mark widgets dirty.
+  /// Publishes the current camera on [liveCamera]. Called while building, where the only widget listener is the
+  /// [ValueListenableBuilder] of [build] below this widget, which the framework allows to mark dirty mid-build.
   void _publishLiveCamera() {
-    SchedulerBinding.instance.addPostFrameCallback((_) {
-      if (!_disposed) _liveCamera.value = _camera;
-    });
+    if (!_disposed) _liveCamera.value = _camera;
   }
 
   @override
@@ -429,10 +430,10 @@ class _UnifiedMapState extends State<UnifiedMap>
           );
         }
         _onSize(size);
-        return UnifiedMapInheritedModel(
-          camera: _camera,
-          controller: _controller,
-          options: widget.options,
+        // The camera reaches its dependents through [liveCamera] only, so a camera frame rebuilds the inherited
+        // model below and not this whole widget; [child] is built once per layout change, not per camera frame.
+        return ValueListenableBuilder<MapCamera>(
+          valueListenable: _liveCamera,
           child: MapLayerScope(
             host: this,
             pixelRatio: _pixelRatio,
@@ -454,6 +455,8 @@ class _UnifiedMapState extends State<UnifiedMap>
               ),
             ),
           ),
+          builder: (context, camera, child) =>
+              UnifiedMapInheritedModel(camera: camera, controller: _controller, options: widget.options, child: child!),
         );
       },
     );

@@ -1,5 +1,6 @@
 import MapKit
 import QuartzCore
+import os
 
 #if os(iOS)
   import UIKit
@@ -114,6 +115,10 @@ private struct MarkerFlight {
   let duration: CFTimeInterval
 
   var moves: Bool { from.latitude != to.latitude || from.longitude != to.longitude }
+
+  func lands(at target: CLLocationCoordinate2D, alpha: CGFloat) -> Bool {
+    to.latitude == target.latitude && to.longitude == target.longitude && toAlpha == alpha
+  }
 }
 
 /// Markers by id, with `PMarkerTransition` animations driven frame by frame on the annotations themselves: the
@@ -123,6 +128,10 @@ private struct MarkerFlight {
 final class AnnotationController {
   /// `configure` sets every property of a view, so one reuse pool serves every icon.
   private static let reuseId = "marker"
+
+  /// Shows in Instruments.
+  private static let signposter = OSSignposter(
+    subsystem: "dev.alphabyte.flutter_unified_map", category: .pointsOfInterest)
 
   private weak var mapView: MKMapView?
   private var icons: [String: MarkerIcon] = [:]
@@ -145,6 +154,8 @@ final class AnnotationController {
 
   /// Returns the keys whose image could not be decoded; the others are registered.
   func registerIcons(_ newIcons: [PIcon]) -> [String] {
+    let signpost = Self.signposter.beginInterval("registerIcons")
+    defer { Self.signposter.endInterval("registerIcons", signpost) }
     var keys = Set<String>()
     var failed: [String] = []
     for icon in newIcons {
@@ -168,12 +179,13 @@ final class AnnotationController {
 
   func update(added: [PMarker], changed: [PMarker], removedIds: [String], transition: PMarkerTransition? = nil) {
     guard let mapView else { return }
+    let signpost = Self.signposter.beginInterval("updateMarkers")
+    defer { Self.signposter.endInterval("updateMarkers", signpost) }
     let now = max(CACurrentMediaTime(), lastFrame)
     advance(to: now)
     let duration = transition.map { CFTimeInterval(max($0.durationMillis, 0)) / 1000 } ?? 0
     applyRemovals(removedIds, in: mapView, transition: transition, duration: duration, now: now)
     applyUpserts(added + changed, in: mapView, transition: transition, duration: duration, now: now)
-    evictUnreferencedIcons()
   }
 
   private func applyRemovals(
@@ -207,6 +219,7 @@ final class AnnotationController {
     for marker in markers {
       if marker.flat { flatIds.insert(marker.id) } else { flatIds.remove(marker.id) }
       let target = marker.position.coordinate
+      let opacity = CGFloat(min(max(marker.opacity ?? 1, 0), 1))
       let revived = disappearing[marker.id] != nil
       guard let existing = annotations[marker.id] ?? revive(marker.id) else {
         let annotation = MarkerAnnotation(marker: marker)
@@ -214,7 +227,9 @@ final class AnnotationController {
         if animated {
           annotation.coordinate = transition?.appearFrom[marker.id]?.coordinate ?? target
           annotation.alpha = 0
-          fly(annotation, to: target, alpha: 1, start: now, duration: duration)
+          fly(annotation, to: target, alpha: opacity, start: now, duration: duration)
+        } else {
+          annotation.alpha = opacity
         }
         fresh.append(annotation)
         continue
@@ -222,23 +237,25 @@ final class AnnotationController {
       let previous = existing.marker
       existing.marker = marker
       if !animated {
-        land(existing)
-        place(existing, at: target, alpha: 1)
-      } else if flights[ObjectIdentifier(existing)] != nil || previous.position != marker.position {
-        fly(existing, to: target, alpha: 1, start: now, duration: duration)
+        // Same target, other properties (an exact icon replacing a provisional one): the flight goes on.
+        if flights[ObjectIdentifier(existing)]?.lands(at: target, alpha: opacity) != true {
+          land(existing)
+          place(existing, at: target, alpha: opacity)
+        }
+      } else if flights[ObjectIdentifier(existing)] != nil || previous.position != marker.position
+        || existing.alpha != opacity
+      {
+        fly(existing, to: target, alpha: opacity, start: now, duration: duration)
       }
       if previous != marker || revived { refresh(existing) }
     }
     if !fresh.isEmpty { mapView.addAnnotations(fresh) }
   }
 
-  /// The schema has no unregister call: an icon no published or disappearing marker uses is dropped, by the rule the
-  /// Dart side mirrors to know which icons to send again.
-  private func evictUnreferencedIcons() {
-    var used = Set<String>()
-    for annotation in annotations.values { used.insert(annotation.marker.iconKey) }
-    for annotation in disappearing.values { used.insert(annotation.marker.iconKey) }
-    if used.count < icons.count { icons = icons.filter { used.contains($0.key) } }
+  /// Icons are kept until Dart drops them, which it does for icons no published marker references: a view already
+  /// configured keeps its image.
+  func unregisterIcons(_ keys: [String]) {
+    for key in keys { icons.removeValue(forKey: key) }
   }
 
   func view(for annotation: MKAnnotation, in mapView: MKMapView) -> MKAnnotationView? {

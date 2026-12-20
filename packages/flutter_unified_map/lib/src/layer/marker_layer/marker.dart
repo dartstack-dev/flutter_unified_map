@@ -36,6 +36,10 @@ class Marker {
   /// A tap on the marker, on every backend. Not in flutter_map.
   final VoidCallback? onTap;
 
+  /// False lets taps on the marker through to the map, [onTap] or not: for a marker kept on the map but hidden (for
+  /// instance with `nativeParams.opacity` 0). Not in flutter_map.
+  final bool tappable;
+
   /// Native-only settings; ignored by the flutter_map backend. Not in flutter_map.
   final NativeMarkerParams? nativeParams;
 
@@ -49,6 +53,7 @@ class Marker {
     this.rotate,
     this.iconKey,
     this.onTap,
+    this.tappable = true,
     this.nativeParams,
   });
 

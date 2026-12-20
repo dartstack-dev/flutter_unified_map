@@ -2,8 +2,11 @@ import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart' show Factory, visibleForTesting;
 import 'package:flutter/gestures.dart' show OneSequenceGestureRecognizer;
-import 'package:flutter/services.dart' show BinaryMessenger;
-import 'package:flutter/widgets.dart' show AndroidView, TextDirection, Widget;
+import 'package:flutter/rendering.dart' show PlatformViewHitTestBehavior;
+import 'package:flutter/services.dart'
+    show AndroidViewController, BinaryMessenger, MethodChannel, PlatformViewsService, StandardMethodCodec;
+import 'package:flutter/widgets.dart'
+    show AndroidView, AndroidViewSurface, PlatformViewLink, TextDirection, Widget, WidgetsBinding;
 import 'package:flutter_unified_map_platform_interface/flutter_unified_map_platform_interface.dart';
 
 import 'src/conversions.dart';
@@ -31,6 +34,25 @@ class UnifiedMapsAndroid extends UnifiedMapsPlatform {
   final BinaryMessenger? _binaryMessenger;
   bool _listening = false;
 
+  /// Composes the map with hybrid composition (the default) rather than texture layer hybrid composition (`false`),
+  /// as `google_maps_flutter`'s `useAndroidViewSurface` does. The `MapView` then sits in the native view hierarchy:
+  /// its frames are no longer copied into a Flutter frame, which lightens the main thread and shortens the slowest
+  /// touch-to-pixel latencies. The Google Maps SDK still draws into a `TextureView` that the window composes on the
+  /// next vsync, so the median latency does not change. Flutter documents a loss of Flutter FPS on underpowered
+  /// devices in this mode (raster and platform threads merged). Set it before the first `UnifiedMap` is built; it
+  /// is read once per view.
+  bool useAndroidViewSurface = true;
+
+  /// Runs the Google Maps SDK's first initialisation now instead of when the first map is shown, as
+  /// `google_maps_flutter`'s `warmup` does. It briefly blocks the Android main thread: call it once, after
+  /// `WidgetsFlutterBinding.ensureInitialized()`, at a moment when a dropped frame does not show (a splash screen).
+  /// Does nothing without an API key or Google Play services.
+  Future<void> warmup() => MethodChannel(
+    'flutter_unified_map_android/warmup',
+    const StandardMethodCodec(),
+    _binaryMessenger,
+  ).invokeMethod<void>('warmup');
+
   // registerWith runs from the plugin registrant before main(), when the default messenger does not exist yet.
   void _listen() {
     if (_listening) return;
@@ -44,9 +66,22 @@ class UnifiedMapsAndroid extends UnifiedMapsPlatform {
   @visibleForTesting
   UnifiedMapsFlutterApi get flutterApi => _relay;
 
-  final Map<int, _IconBook> _icons = {};
+  final Map<int, NativeIconBook> _icons = {};
   final Map<int, _MarkerQueue> _markerQueues = {};
   final Set<int> _disposed = {};
+  MemoryPressureObserver? _memoryPressure;
+
+  void _purgeIcons() {
+    for (final MapEntry(key: viewId, value: book) in _icons.entries) {
+      _markerQueues
+          .putIfAbsent(viewId, _MarkerQueue.new)
+          .enqueue(() async {
+            final drop = book.purge();
+            if (drop.isNotEmpty) await _hostApi.unregisterIcons(viewId, drop);
+          })
+          .catchError((Object _) => book.reset());
+    }
+  }
 
   @override
   Widget buildView({
@@ -55,13 +90,39 @@ class UnifiedMapsAndroid extends UnifiedMapsPlatform {
     Set<Factory<OneSequenceGestureRecognizer>>? gestureRecognizers,
   }) {
     _listen();
+    // Here rather than in _listen: a view is being built, so the binding exists.
+    if (_memoryPressure == null) {
+      WidgetsBinding.instance.addObserver(_memoryPressure = MemoryPressureObserver(_purgeIcons));
+    }
     _disposed.remove(viewId);
-    return AndroidView(
+    final creationParams = <Object?>[viewId, toPMapOptions(options)];
+    if (!useAndroidViewSurface) {
+      return AndroidView(
+        viewType: viewType,
+        creationParams: creationParams,
+        creationParamsCodec: UnifiedMapsHostApi.pigeonChannelCodec,
+        gestureRecognizers: gestureRecognizers,
+        layoutDirection: TextDirection.ltr,
+      );
+    }
+    return PlatformViewLink(
       viewType: viewType,
-      creationParams: <Object?>[viewId, toPMapOptions(options)],
-      creationParamsCodec: UnifiedMapsHostApi.pigeonChannelCodec,
-      gestureRecognizers: gestureRecognizers,
-      layoutDirection: TextDirection.ltr,
+      surfaceFactory: (context, controller) => AndroidViewSurface(
+        controller: controller as AndroidViewController,
+        gestureRecognizers: gestureRecognizers ?? const {},
+        hitTestBehavior: PlatformViewHitTestBehavior.opaque,
+      ),
+      onCreatePlatformView: (params) =>
+          PlatformViewsService.initExpensiveAndroidView(
+              id: params.id,
+              viewType: viewType,
+              layoutDirection: TextDirection.ltr,
+              creationParams: creationParams,
+              creationParamsCodec: UnifiedMapsHostApi.pigeonChannelCodec,
+              onFocus: () => params.onFocusChanged(true),
+            )
+            ..addOnPlatformViewCreatedListener(params.onPlatformViewCreated)
+            ..create(),
     );
   }
 
@@ -85,16 +146,17 @@ class UnifiedMapsAndroid extends UnifiedMapsPlatform {
     PlatformMarkerTransition? transition,
   }) {
     if (_disposed.contains(viewId)) return Future.value();
-    final book = _icons.putIfAbsent(viewId, _IconBook.new);
+    final book = _icons.putIfAbsent(viewId, NativeIconBook.new);
     final added = updates.added.map(toPMarker).toList(growable: false);
     final changed = updates.changed.map(toPMarker).toList(growable: false);
     final pTransition = transition == null ? null : toPMarkerTransition(transition);
     return _markerQueues.putIfAbsent(viewId, _MarkerQueue.new).enqueue(() async {
       // Applied in the queue so that, when an earlier update failed, this one sends its icons again.
-      final icons = book.apply(updates);
+      final (:send, :drop) = book.apply(updates);
       try {
-        if (icons.isNotEmpty) await _hostApi.registerIcons(viewId, icons.map(toPIcon).toList(growable: false));
+        if (send.isNotEmpty) await _hostApi.registerIcons(viewId, send.map(toPIcon).toList(growable: false));
         await _hostApi.updateMarkers(viewId, added, changed, updates.removedIds, pTransition);
+        if (drop.isNotEmpty) await _hostApi.unregisterIcons(viewId, drop);
       } catch (_) {
         book.reset();
         rethrow;
@@ -201,29 +263,4 @@ class _MarkerQueue {
   }
 
   void close() => _closed = true;
-}
-
-/// Which icon keys a view's native side holds. The native side drops icons that no marker references any more
-/// (the schema has no unregister call), by the same rule, so a key that comes back is sent again.
-class _IconBook {
-  final Set<String> _sent = {};
-  final Map<String, String> _keyByMarker = {};
-
-  /// Records [updates] and returns the icons the native side does not hold yet.
-  List<PlatformIcon> apply(MapObjectUpdates<PlatformMarker> updates) {
-    final toSend = <String, PlatformIcon>{};
-    for (final marker in [...updates.changed, ...updates.added]) {
-      if (!_sent.contains(marker.icon.key)) toSend[marker.icon.key] = marker.icon;
-    }
-    _sent.addAll(toSend.keys);
-    updates.removedIds.forEach(_keyByMarker.remove);
-    for (final marker in [...updates.changed, ...updates.added]) {
-      _keyByMarker[marker.id] = marker.icon.key;
-    }
-    _sent.retainAll(_keyByMarker.values.toSet());
-    return toSend.values.toList(growable: false);
-  }
-
-  /// After a failed update the native side may have dropped icons this book still counts as sent.
-  void reset() => _sent.clear();
 }

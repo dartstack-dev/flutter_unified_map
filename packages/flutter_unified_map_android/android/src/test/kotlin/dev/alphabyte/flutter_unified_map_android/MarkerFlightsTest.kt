@@ -58,6 +58,7 @@ class MarkerFlightsTest {
         val parent = frame(47.0, 10.0)
         assertEquals(frame(47.0, 10.0, 0f) to frame(48.0, 11.0, 1f), MarkerPlans.appear(target, parent))
         assertEquals(frame(48.0, 11.0, 0f) to frame(48.0, 11.0, 1f), MarkerPlans.appear(target, null))
+        assertEquals(frame(48.0, 11.0, 0f) to frame(48.0, 11.0, 0.3f), MarkerPlans.appear(target.withAlpha(0.3f), null))
     }
 
     @Test
@@ -124,26 +125,22 @@ class MarkerFlightsTest {
         registry.add(batch, MarkerFlight("a", old, frame(0.0, 0.0), frame(0.0, 0.0, 0f), removeAtEnd = true))
         registry.add(batch, MarkerFlight("b", fresh, frame(0.0, 0.0, 0f), frame(0.0, 0.0), removeAtEnd = false))
 
-        assertTrue(registry.isDisappearing("a", old))
-        assertFalse(registry.isDisappearing("a", fresh))
-        assertFalse(registry.isDisappearing("b", fresh))
-        assertFalse(registry.isDisappearing("c", old))
+        assertSame(old, registry.disappearing("a"))
+        assertNull(registry.disappearing("b"))
+        assertNull(registry.disappearing("c"))
 
         registry.detach("a")
-        assertFalse(registry.isDisappearing("a", old))
+        assertNull(registry.disappearing("a"))
     }
 
     @Test
-    fun currentFrameFollowsTheBatchFraction() {
+    fun finishEmptiesTheBatchAndReturnsItsFlights() {
         val registry = FlightRegistry<Pin>()
         val batch = FlightBatch<Pin>()
         registry.add(batch, MarkerFlight("a", Pin("a"), frame(0.0, 0.0, 0f), frame(2.0, 4.0), removeAtEnd = false))
-        assertFrame(frame(0.0, 0.0, 0f), registry.currentFrame("a")!!)
-        batch.fraction = 0.5f
-        assertFrame(frame(1.0, 2.0, 0.5f), registry.currentFrame("a")!!)
         assertEquals(setOf(batch), registry.batches)
-        registry.finish(batch)
-        assertNull(registry.currentFrame("a"))
+        assertEquals(listOf("a"), registry.finish(batch).map { it.id })
+        assertNull(registry["a"])
         assertTrue(registry.batches.isEmpty())
     }
 

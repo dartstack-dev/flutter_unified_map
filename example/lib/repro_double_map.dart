@@ -6,7 +6,7 @@
 // Expected on iOS with clip = rrect: the INFO CARD and the bottom MENU are invisible.
 // Switch to rect (same geometry, rect mutator only) and both come back.
 // The controls at the top are painted BEFORE the mini map, so they stay visible either way.
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_unified_map/flutter_unified_map.dart';
 
 void main() => runApp(const ReproApp());
@@ -17,8 +17,7 @@ class ReproApp extends StatelessWidget {
   const ReproApp({super.key});
 
   @override
-  Widget build(BuildContext context) =>
-      const MaterialApp(debugShowCheckedModeBanner: false, home: ReproPage());
+  Widget build(BuildContext context) => const MaterialApp(debugShowCheckedModeBanner: false, home: ReproPage());
 }
 
 class ReproPage extends StatefulWidget {
@@ -36,7 +35,10 @@ class _ReproPageState extends State<ReproPage> {
     final mini = SizedBox(
       width: 160,
       height: 160,
-      child: UnifiedMap(options: MapOptions(initialCenter: const LatLng(45.76, 4.84), initialZoom: 11), children: const []),
+      child: UnifiedMap(
+        options: MapOptions(initialCenter: const LatLng(45.76, 4.84), initialZoom: 11),
+        children: const [],
+      ),
     );
     return switch (_clip) {
       MiniClip.rrect => ClipRRect(borderRadius: BorderRadius.circular(24), child: mini),
@@ -51,7 +53,10 @@ class _ReproPageState extends State<ReproPage> {
       children: [
         // platform view 0: fullscreen map. It covers the background canvas.
         Positioned.fill(
-          child: UnifiedMap(options: MapOptions(initialCenter: const LatLng(48.5, 9.0), initialZoom: 5), children: const []),
+          child: UnifiedMap(
+            options: MapOptions(initialCenter: const LatLng(48.5, 9.0), initialZoom: 5),
+            children: const [],
+          ),
         ),
         // Controls: painted BEFORE the mini map, so they belong to slices[pv0] and stay visible.
         Positioned(
@@ -75,10 +80,7 @@ class _ReproPageState extends State<ReproPage> {
                   ),
                 TextButton(
                   onPressed: () => setState(() => _showMini = !_showMini),
-                  child: Text(
-                    _showMini ? 'hide mini' : 'show mini',
-                    style: const TextStyle(color: Colors.white70),
-                  ),
+                  child: Text(_showMini ? 'hide mini' : 'show mini', style: const TextStyle(color: Colors.white70)),
                 ),
               ],
             ),

@@ -17,6 +17,11 @@ import 'polygon.dart';
 /// - [useAltRendering], [debugAltRenderer], [painterFillMethod], [polygonCulling], [simplificationTolerance] tune
 ///   flutter_map's painter and only apply on the flutter_map backend. [drawInSingleWorld] likewise: native maps draw
 ///   each edge the short way.
+///
+/// On Android, the Google Maps SDK spends time on every polygon of the map on every frame, even off screen or
+/// invisible (about 60–80 µs each on a Snapdragon 660; 434 country outlines held the map at 18 frames per second).
+/// The number of polygons counts, not their vertices: prefer a few large polygons to hundreds of islets, and leave a
+/// polygon out of the layer rather than hiding it.
 class PolygonLayer<R extends Object> extends StatefulWidget {
   final List<Polygon<R>> polygons;
   final bool useAltRendering;

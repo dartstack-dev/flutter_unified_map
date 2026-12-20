@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Bottom-right one-line attribution, as flutter_map's. Place it in `UnifiedMap.children`.
 class SimpleAttributionWidget extends StatelessWidget {

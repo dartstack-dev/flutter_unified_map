@@ -26,13 +26,14 @@ dependencies:
     sdk: flutter
   collection: ^1.18.0
   dart_polylabel2: ^1.0.0
-  flutter_map: ^8.3.1
+  flutter_map: ^8.4.0
   latlong2: ">=0.9.1 <0.11.0"
+  material_ui: ^1.14.0
   meta: ^1.17.0
-  flutter_unified_map_android: ^1.1.0
-  flutter_unified_map_apple: ^1.1.0
-  flutter_unified_map_flutter_map: ^1.1.0
-  flutter_unified_map_platform_interface: ^1.1.0
+  flutter_unified_map_android: ^1.2.0
+  flutter_unified_map_apple: ^1.2.0
+  flutter_unified_map_flutter_map: ^1.1.1
+  flutter_unified_map_platform_interface: ^1.2.0
 
 dev_dependencies:
   flutter_lints: ^6.0.0

@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_unified_map/flutter_unified_map.dart';
 
 import 'package:flutter_unified_map_example/src/demo_data.dart';

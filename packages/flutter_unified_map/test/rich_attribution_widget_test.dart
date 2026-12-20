@@ -1,4 +1,7 @@
-import 'package:flutter/material.dart';
+// flutter_map 8.4 deprecates the attribution API that this package intentionally mirrors.
+// ignore_for_file: deprecated_member_use
+
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_unified_map/flutter_unified_map.dart';
 

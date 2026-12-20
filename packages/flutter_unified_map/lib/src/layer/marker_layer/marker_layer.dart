@@ -50,7 +50,7 @@ class _MarkerLayerState extends MapLayerState<MarkerLayer> {
           size: Size(marker.width, marker.height),
           alignment: marker.alignment ?? widget.alignment,
           rotate: marker.rotate ?? widget.rotate,
-          tappable: marker.onTap != null,
+          tappable: marker.tappable && marker.onTap != null,
           nativeParams: marker.nativeParams,
         ),
       );

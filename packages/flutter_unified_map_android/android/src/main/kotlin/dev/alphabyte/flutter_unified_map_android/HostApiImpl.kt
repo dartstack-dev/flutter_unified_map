@@ -13,6 +13,10 @@ class HostApiImpl(private val views: MapViews) : UnifiedMapsHostApi {
         views[viewId]?.registerIcons(icons)
     }
 
+    override fun unregisterIcons(viewId: Long, keys: List<String>) {
+        views[viewId]?.unregisterIcons(keys)
+    }
+
     override fun updateMarkers(
         viewId: Long,
         added: List<PMarker>,
@@ -48,8 +52,6 @@ class HostApiImpl(private val views: MapViews) : UnifiedMapsHostApi {
     ) {}
 
     override fun resetTileLayer(viewId: Long, tileLayerId: String) {}
-
-    override fun unregisterIcons(viewId: Long, keys: List<String>) {}
 
     override fun stopCamera(viewId: Long) {}
 

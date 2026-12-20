@@ -42,9 +42,10 @@
 library;
 
 export 'flutter_unified_map.dart';
-export 'src/layer/marker_layer/marker_publisher.dart' show MarkerPublisher, MarkerSpec;
+export 'src/layer/marker_layer/marker_publisher.dart' show MarkerPlaceholder, MarkerPublisher, MarkerSpec;
 export 'src/layer/shared/map_layer_state.dart' show MapLayerState;
 export 'src/map/camera/zoom.dart' show integerZoom, integerZoomEpsilon;
 export 'src/map/layer_registry.dart' show LayerHitTester, LayerRegistry, MarkerTapHandler, MarkerTransition;
 export 'src/map/map_layer_host.dart' show MapLayerHost;
-export 'src/raster/icon_cache.dart' show IconCache, IconCacheKey;
+export 'src/raster/icon_cache.dart' show IconCache, IconCacheKey, IconDemand;
+export 'src/raster/widget_rasterizer.dart' show IconPriority, RasterizationCancelled;

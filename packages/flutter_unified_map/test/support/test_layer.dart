@@ -17,24 +17,37 @@ class TestLayerState extends MapLayerState<TestLayer> {
 
   String idOf(String key) => objectId(ValueKey(key), 0);
 
-  /// Publishes one 10×10 square per entry, colored as given (the color is the icon key).
-  void show(Map<String, (LatLng, Color)> pins, {MarkerTransition? transition, List<Polyline>? polylines}) =>
-      publisher.publish(
-        host,
-        [
-          for (final MapEntry(key: key, value: (point, color)) in pins.entries)
-            MarkerSpec(
-              id: idOf(key),
-              position: point,
-              iconKey: color,
-              child: ColoredBox(color: color),
-              size: const Size(10, 10),
-            ),
-        ],
-        onTap: taps.add,
-        transition: transition,
-        polylines: polylines,
-      );
+  /// Publishes one 10×10 square per entry, colored as given (the color is the icon key), with a square of the
+  /// [placeholder] color (keyed by that color) as their placeholder when given.
+  void show(
+    Map<String, (LatLng, Color)> pins, {
+    MarkerTransition? transition,
+    List<Polyline>? polylines,
+    VoidCallback? onApplied,
+    Color? placeholder,
+  }) => publisher.publish(
+    host,
+    [
+      for (final MapEntry(key: key, value: (point, color)) in pins.entries)
+        MarkerSpec(
+          id: idOf(key),
+          position: point,
+          iconKey: color,
+          child: ColoredBox(color: color),
+          size: const Size(10, 10),
+          placeholder: placeholder == null
+              ? null
+              : MarkerPlaceholder(
+                  iconKey: placeholder,
+                  child: ColoredBox(color: placeholder),
+                ),
+        ),
+    ],
+    onTap: taps.add,
+    transition: transition,
+    polylines: polylines,
+    onApplied: onApplied,
+  );
 
   @override
   void attachHost(MapLayerHost host) {

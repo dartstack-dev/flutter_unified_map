@@ -22,8 +22,14 @@ class OverlayController(private val map: GoogleMap, private val density: Density
     private val polygons = HashMap<String, Entry<PPolygon, Polygon>>()
     private val circles = HashMap<String, Entry<PCircle, Circle>>()
 
-    fun updatePolylines(added: List<PPolyline>, changed: List<PPolyline>, removedIds: List<String>) =
+    /** Ids of the polylines drawn with a width in metres: the only ones a camera move has to redraw. */
+    private val meterLines = HashSet<String>()
+
+    fun updatePolylines(added: List<PPolyline>, changed: List<PPolyline>, removedIds: List<String>) {
         sync(lines, added, changed, removedIds, { it.id }, ::addLine, ::applyLine, ::removeLine)
+        meterLines.clear()
+        lines.forEach { (id, entry) -> if (entry.source.widthInMeters == true) meterLines.add(id) }
+    }
 
     fun updatePolygons(added: List<PPolygon>, changed: List<PPolygon>, removedIds: List<String>) =
         sync(polygons, added, changed, removedIds, { it.id }, ::addPolygon, ::applyPolygon) { it.remove() }
@@ -41,9 +47,17 @@ class OverlayController(private val map: GoogleMap, private val density: Density
     /**
      * Google takes a polyline width in screen pixels, so a width in metres on the ground only holds for one camera:
      * it is converted again at every move. MapKit instead strokes in map points and needs no such follow-up.
+     * Only the width depends on the camera, and only for the lines in metres: [meterLines] keeps that subset so a
+     * move does not walk every polyline on the UI thread that also has to dispatch the gesture's MotionEvents.
      */
     fun onCameraMoved() {
-        lines.values.forEach { if (it.source.widthInMeters == true) applyLine(it.native, it.source) }
+        if (meterLines.isEmpty()) return
+        val zoom = zoom()
+        for (id in meterLines) {
+            val entry = lines[id] ?: continue
+            entry.native.main.width = LineStyle.width(entry.source, border = false, density, zoom)
+            entry.native.border?.width = LineStyle.width(entry.source, border = true, density, zoom)
+        }
     }
 
     private fun <P, N> sync(

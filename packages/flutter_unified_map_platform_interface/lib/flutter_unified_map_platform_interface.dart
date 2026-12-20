@@ -1,5 +1,6 @@
 export 'package:latlong2/latlong.dart' show LatLng;
 
+export 'src/native_icon_book.dart';
 export 'src/types/map_object_updates.dart';
 export 'src/types/platform_camera.dart';
 export 'src/types/platform_circle.dart';

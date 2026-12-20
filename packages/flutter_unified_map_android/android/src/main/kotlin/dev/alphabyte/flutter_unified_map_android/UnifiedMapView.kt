@@ -6,6 +6,7 @@ import android.os.Handler
 import android.os.Looper
 import android.util.Log
 import android.view.Choreographer
+import android.view.MotionEvent
 import android.view.View
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.Lifecycle
@@ -35,14 +36,24 @@ class UnifiedMapView(
     /** The MapView's own lifecycle, in order; DESTROYED is final. */
     private enum class ViewState { DESTROYED, NEW, CREATED, STARTED, RESUMED }
 
-    private val mapView = MapView(
+    private var touchX = 0f
+    private var touchY = 0f
+
+    /** Keeps where the last touch was: Google Maps does not say where a marker tap landed. */
+    private val mapView = object : MapView(
         context,
         GoogleMapOptions()
             .camera(options.initialCamera.toCameraPosition())
             .backgroundColor(options.backgroundColorArgb.toColorInt())
             .mapToolbarEnabled(false)
             .zoomControlsEnabled(false),
-    )
+    ) {
+        override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+            touchX = event.x
+            touchY = event.y
+            return super.dispatchTouchEvent(event)
+        }
+    }
     private val density = Density { mapView.resources.displayMetrics.density }
     private var appliedDensity = density.value
 
@@ -272,8 +283,12 @@ class UnifiedMapView(
         map.setOnMapLongClickListener { sendTap(map, it, longPress = true) }
         map.setOnMarkerClickListener { marker ->
             val markers = markers
-            val markerId = (marker.tag as? String)?.takeIf {
-                markers != null && markers.isTappable(it) && !markers.isDisappearing(marker)
+            val id = marker.tag as? String
+            val markerId = when {
+                markers == null || id == null -> null
+                markers.isDisappearing(marker) -> markers.tappableAt(map.projection, touchX, touchY)
+                markers.isTappable(id) -> id
+                else -> null
             }
             if (markerId != null) events.onMarkerTap(viewId, markerId) else sendTap(map, marker.position, longPress = false)
             true
@@ -379,6 +394,10 @@ class UnifiedMapView(
 
     override fun registerIcons(icons: List<PIcon>) {
         if (!disposed) markers?.registerIcons(icons)
+    }
+
+    override fun unregisterIcons(keys: List<String>) {
+        if (!disposed) markers?.unregisterIcons(keys)
     }
 
     override fun updateMarkers(

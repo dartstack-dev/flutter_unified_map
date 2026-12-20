@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_unified_map/flutter_unified_map.dart';
 
 void main() => runApp(const MaterialApp(home: Scaffold(body: OsmMap())));

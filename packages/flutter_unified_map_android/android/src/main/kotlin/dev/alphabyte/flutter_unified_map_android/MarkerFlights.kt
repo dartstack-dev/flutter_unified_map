@@ -20,17 +20,13 @@ data class MarkerFrame(val latitude: Double, val longitude: Double, val alpha: F
     }
 }
 
-/** Where an update takes a marker; null when it does not need to move or fade. */
+/** Where an update takes a marker; null when it does not need to move or fade. A target's alpha is its opacity. */
 object MarkerPlans {
-    fun appear(target: MarkerFrame, appearFrom: MarkerFrame?): Pair<MarkerFrame, MarkerFrame> {
-        val to = target.withAlpha(1f)
-        return (appearFrom ?: to).withAlpha(0f) to to
-    }
+    fun appear(target: MarkerFrame, appearFrom: MarkerFrame?): Pair<MarkerFrame, MarkerFrame> =
+        (appearFrom ?: target).withAlpha(0f) to target
 
-    fun move(current: MarkerFrame, target: MarkerFrame): Pair<MarkerFrame, MarkerFrame>? {
-        val to = target.withAlpha(1f)
-        return if (current == to) null else current to to
-    }
+    fun move(current: MarkerFrame, target: MarkerFrame): Pair<MarkerFrame, MarkerFrame>? =
+        if (current == target) null else current to target
 
     fun disappear(current: MarkerFrame, disappearTo: MarkerFrame?): Pair<MarkerFrame, MarkerFrame> =
         current to (disappearTo ?: current).withAlpha(0f)
@@ -49,10 +45,6 @@ class MarkerFlight<M>(
 /** The markers one transition animates. A marker leaves its batch when a newer update takes it over. */
 class FlightBatch<M> internal constructor() {
     internal val flights = LinkedHashMap<String, MarkerFlight<M>>()
-
-    /** The eased fraction of the last frame shown. */
-    var fraction: Float = 0f
-        internal set
 
     val isEmpty: Boolean get() = flights.isEmpty()
 
@@ -76,17 +68,13 @@ class FlightRegistry<M> {
 
     operator fun get(id: String): MarkerFlight<M>? = batchOf[id]?.flights?.get(id)
 
-    /** Compares with `==`: Google Maps hands listeners a new [com.google.android.gms.maps.model.Marker] wrapper. */
-    fun isDisappearing(id: String, target: M): Boolean = get(id)?.let { it.removeAtEnd && it.target == target } == true
-
-    /** Where the marker is on screen while in flight. */
-    fun currentFrame(id: String): MarkerFrame? = batchOf[id]?.let { batch -> batch.flights[id]?.frameAt(batch.fraction) }
+    /** The marker that [id] names while it flies away to be removed. */
+    fun disappearing(id: String): M? = get(id)?.takeIf { it.removeAtEnd }?.target
 
     val batches: Set<FlightBatch<M>> get() = batchOf.values.toSet()
 
     /** Ends [batch]: returns the flights still in it, which must now be put in their final state. */
     fun finish(batch: FlightBatch<M>): List<MarkerFlight<M>> {
-        batch.fraction = 1f
         val remaining = batch.flights.values.toList()
         batch.flights.clear()
         for (flight in remaining) if (batchOf[flight.id] === batch) batchOf.remove(flight.id)

@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_unified_map/flutter_unified_map.dart';
 import 'package:integration_test/integration_test.dart';
@@ -28,9 +28,8 @@ const _polygonBorderWidth = 4.0;
 /// a fraction of a pixel at each edge, and a backend may round the width to whole pixels.
 const _tolerance = 1.6;
 
-List<LatLng> _horizontal(double latitude) => const [-_halfSpanLng, _halfSpanLng]
-    .map((longitude) => LatLng(latitude, longitude))
-    .toList();
+List<LatLng> _horizontal(double latitude) =>
+    const [-_halfSpanLng, _halfSpanLng].map((longitude) => LatLng(latitude, longitude)).toList();
 
 /// Strokes have to come out the same width on every backend: Google takes screen pixels and MapKit points, and
 /// Core Graphics stretches each dash by a round cap while Google does not. The map draws horizontal strokes of
@@ -145,8 +144,12 @@ void main() {
     );
     // The first and last runs are cut by the window, so only the ones between them are whole.
     final whole = dashes.length > 2 ? dashes.sublist(1, dashes.length - 1) : <({int start, int length})>[];
-    final gaps = [for (var i = 1; i < dashes.length; i++) dashes[i].start - (dashes[i - 1].start + dashes[i - 1].length)];
-    _log('dashes: ${whole.map((r) => r.length).toList()}, gaps: $gaps (expected ${_dashOn * ratio} on, ${_dashOff * ratio} off)');
+    final gaps = [
+      for (var i = 1; i < dashes.length; i++) dashes[i].start - (dashes[i - 1].start + dashes[i - 1].length),
+    ];
+    _log(
+      'dashes: ${whole.map((r) => r.length).toList()}, gaps: $gaps (expected ${_dashOn * ratio} on, ${_dashOff * ratio} off)',
+    );
     expect(whole, isNotEmpty, reason: 'the dashed line is drawn as separate runs');
     for (final dash in whole) {
       expect(dash.length, closeTo(_dashOn * ratio, _tolerance), reason: 'painted dash length');

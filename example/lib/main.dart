@@ -1,4 +1,7 @@
-import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart' show TargetPlatform, defaultTargetPlatform;
+import 'package:material_ui/material_ui.dart';
+import 'package:flutter_unified_map_android/flutter_unified_map_android.dart';
+import 'package:flutter_unified_map_platform_interface/flutter_unified_map_platform_interface.dart';
 
 import 'package:flutter_unified_map_example/src/controls_page.dart';
 import 'package:flutter_unified_map_example/src/europe_page.dart';
@@ -6,7 +9,16 @@ import 'package:flutter_unified_map_example/src/geometry_page.dart';
 import 'package:flutter_unified_map_example/src/route_page.dart';
 import 'package:flutter_unified_map_example/src/stations_page.dart';
 
-void main() => runApp(const ExampleApp());
+void main() {
+  // --dart-define=ANDROID_TEXTURE_LAYER=1 composes the Android map with texture layer hybrid composition, to compare
+  // it with the default hybrid composition.
+  if (defaultTargetPlatform == TargetPlatform.android &&
+      const String.fromEnvironment('ANDROID_TEXTURE_LAYER').isNotEmpty) {
+    final platform = UnifiedMapsPlatform.instance;
+    if (platform is UnifiedMapsAndroid) platform.useAndroidViewSurface = false;
+  }
+  runApp(const ExampleApp());
+}
 
 class ExampleApp extends StatelessWidget {
   const ExampleApp({super.key});

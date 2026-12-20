@@ -1,6 +1,9 @@
+// flutter_map 8.4 deprecates the attribution API that this package intentionally mirrors.
+// ignore_for_file: deprecated_member_use
+
 import 'dart:async';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_map/flutter_map.dart' show AttributionAlignment, LogoSourceAttribution, SourceAttribution;
 
 import 'rich_attribution_animation.dart';

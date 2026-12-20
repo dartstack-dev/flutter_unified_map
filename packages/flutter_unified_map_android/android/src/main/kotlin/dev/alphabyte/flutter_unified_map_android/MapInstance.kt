@@ -19,6 +19,8 @@ interface MapInstance : PlatformView {
 
     fun registerIcons(icons: List<PIcon>)
 
+    fun unregisterIcons(keys: List<String>)
+
     fun updateMarkers(added: List<PMarker>, changed: List<PMarker>, removedIds: List<String>, transition: PMarkerTransition?)
 
     fun updatePolylines(added: List<PPolyline>, changed: List<PPolyline>, removedIds: List<String>)

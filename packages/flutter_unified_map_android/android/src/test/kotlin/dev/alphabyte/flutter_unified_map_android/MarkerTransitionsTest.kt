@@ -8,26 +8,48 @@ import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class MarkerTransitionsTest {
-    private class Pin(override var frame: MarkerFrame) : MarkerHandle {
+    private class Pin(start: MarkerFrame) : MarkerHandle {
+        var moves = 0
+        override var frame = start
+            set(value) {
+                field = value
+                moves++
+            }
         override var isVisible = true
-        var atBack = false
         var removed = false
         var reused = 0
-
-        override fun sendToBack() {
-            atBack = true
-        }
 
         override fun remove() {
             removed = true
         }
     }
 
-    private class Play(val durationMillis: Long, val onFrame: (Float) -> Unit, val onEnd: () -> Unit) {
+    /** Allows [extraMoves] moves per frame after the first one of a transition. */
+    private class CountBudget : FrameBudget {
+        var extraMoves = Int.MAX_VALUE
+        private var left = 0
+
+        fun frame() {
+            left = extraMoves
+        }
+
+        override fun hasTime() = left-- > 0
+    }
+
+    private class Play(
+        val durationMillis: Long,
+        val onFrame: (Float) -> Boolean,
+        val onEnd: () -> Unit,
+        private val budget: CountBudget,
+    ) {
         var cancelled = false
         var ended = false
 
-        fun at(fraction: Float) = onFrame(fraction)
+        /** Returns whether flights are left to land. */
+        fun at(fraction: Float): Boolean {
+            budget.frame()
+            return onFrame(fraction)
+        }
 
         fun end() {
             if (ended) return
@@ -36,15 +58,15 @@ class MarkerTransitionsTest {
         }
     }
 
-    private class FakeClock : TransitionClock {
+    private class FakeClock(private val budget: CountBudget) : TransitionClock {
         val plays = mutableListOf<Play>()
         var endImmediately = false
 
-        override fun play(durationMillis: Long, onFrame: (Float) -> Unit, onEnd: () -> Unit): Playback {
-            val play = Play(durationMillis, onFrame, onEnd)
+        override fun play(durationMillis: Long, onFrame: (Float) -> Boolean, onEnd: () -> Unit): Playback {
+            val play = Play(durationMillis, onFrame, onEnd, budget)
             plays += play
             if (endImmediately) {
-                play.at(1f)
+                while (play.at(1f)) continue
                 play.end()
             }
             return Playback {
@@ -54,9 +76,11 @@ class MarkerTransitionsTest {
         }
     }
 
-    private val clock = FakeClock()
-    private val transitions = MarkerTransitions<Pin>(clock)
+    private val budget = CountBudget()
+    private val clock = FakeClock(budget)
+    private val transitions = MarkerTransitions<Pin>(clock, budget)
     private val created = mutableListOf<Pin>()
+    private val flying = mutableListOf<Boolean>()
 
     private fun frame(latitude: Double, longitude: Double, alpha: Float = 1f) = MarkerFrame(latitude, longitude, alpha)
 
@@ -74,7 +98,7 @@ class MarkerTransitionsTest {
         removed,
         placed.map { (id, frame) -> Placement(id, frame, id) },
         transition,
-        create = { _, start -> Pin(start).also { created += it } },
+        create = { _, start, willFly -> Pin(start).also { created += it; flying += willFly } },
         reuse = { _, pin -> pin.reused++ },
     )
 
@@ -112,6 +136,43 @@ class MarkerTransitionsTest {
     }
 
     @Test
+    fun markersEndAtTheirOwnOpacity() {
+        val faint = frame(48.0, 12.0, 0.4f)
+        update(placed = listOf("a" to faint), transition = animated(appearFrom = mapOf("a" to parent)))
+        val play = clock.plays.single()
+        play.at(0.5f)
+        assertFrame(frame(47.5, 11.0, 0.2f), transitions["a"]!!.frame)
+        play.end()
+        assertFrame(faint, transitions["a"]!!.frame)
+
+        update(placed = listOf("a" to child.withAlpha(0f)))
+        assertFrame(child.withAlpha(0f), transitions["a"]!!.frame)
+        update(placed = listOf("b" to parent.withAlpha(0f)))
+        assertFrame(parent.withAlpha(0f), transitions["b"]!!.frame)
+        update(placed = listOf("b" to child), transition = animated())
+        clock.plays.last().at(0.5f)
+        assertFrame(frame(47.5, 11.0, 0.5f), transitions["b"]!!.frame)
+    }
+
+    @Test
+    fun anInstantUpdateToTheTargetOfAFlightLetsItGoOn() {
+        update(placed = listOf("a" to child), transition = animated(appearFrom = mapOf("a" to parent)))
+        val pin = transitions["a"]!!
+        val play = clock.plays.single()
+        play.at(0.5f)
+        update(placed = listOf("a" to child))
+        assertEquals(1, pin.reused, "its other properties are updated")
+        assertFrame(frame(47.5, 11.0, 0.5f), pin.frame)
+        play.at(0.75f)
+        assertFrame(frame(47.75, 11.5, 0.75f), pin.frame)
+
+        update(placed = listOf("a" to parent))
+        assertFrame(parent, pin.frame)
+        play.end()
+        assertFrame(parent, pin.frame)
+    }
+
+    @Test
     fun anAddedMarkerWithoutParentFadesInInPlace() {
         update(placed = listOf("a" to child), transition = animated())
         clock.plays.single().at(0.25f)
@@ -136,15 +197,14 @@ class MarkerTransitionsTest {
         val pin = transitions["a"]!!
         update(removed = listOf("a"), transition = animated(disappearTo = mapOf("a" to parent)))
         assertNull(transitions["a"])
-        assertTrue(pin.atBack)
-        assertTrue(transitions.isDisappearing("a", pin))
+        assertSame(pin, transitions.disappearing("a"))
         val play = clock.plays.single()
         play.at(0.5f)
         assertFrame(frame(47.5, 11.0, 0.5f), pin.frame)
         assertFalse(pin.removed)
         play.end()
         assertTrue(pin.removed)
-        assertFalse(transitions.isDisappearing("a", pin))
+        assertNull(transitions.disappearing("a"))
     }
 
     @Test
@@ -189,7 +249,7 @@ class MarkerTransitionsTest {
         assertSame(pin, transitions["a"])
         assertEquals(1, created.size)
         assertEquals(1, pin.reused)
-        assertFalse(transitions.isDisappearing("a", pin))
+        assertNull(transitions.disappearing("a"))
         clock.plays.last().at(0f)
         assertFrame(frame(47.5, 11.0, 0.5f), pin.frame)
 
@@ -285,7 +345,7 @@ class MarkerTransitionsTest {
         assertEquals(frames, created.map { it.frame })
         assertNull(transitions["b"])
         assertNull(transitions["c"])
-        assertFalse(transitions.isDisappearing("a", a))
+        assertNull(transitions.disappearing("a"))
     }
 
     @Test
@@ -300,12 +360,75 @@ class MarkerTransitionsTest {
     }
 
     @Test
+    fun aFrameMovesTheFlightsItsBudgetAllowsInTurn() {
+        budget.extraMoves = 1
+        val ids = listOf("a", "b", "c")
+        update(placed = ids.map { it to child }, transition = animated(appearFrom = ids.associateWith { parent }))
+        val (a, b, c) = ids.map { transitions[it]!! }
+        val play = clock.plays.single()
+
+        play.at(0.5f)
+        assertFrame(frame(47.5, 11.0, 0.5f), a.frame)
+        assertFrame(frame(47.5, 11.0, 0.5f), b.frame)
+        assertFrame(parent.withAlpha(0f), c.frame)
+
+        play.at(0.75f)
+        assertFrame(frame(47.75, 11.5, 0.75f), c.frame)
+        assertFrame(frame(47.75, 11.5, 0.75f), a.frame)
+        assertFrame(frame(47.5, 11.0, 0.5f), b.frame)
+    }
+
+    @Test
+    fun flightsTheBudgetLeftBehindLandInTheNextFrames() {
+        budget.extraMoves = 1
+        val ids = listOf("a", "b", "c")
+        update(placed = ids.map { it to child }, transition = animated(appearFrom = ids.associateWith { parent }))
+        val (a, b, c) = ids.map { transitions[it]!! }
+        val play = clock.plays.single()
+
+        assertTrue(play.at(1f), "c is left to land")
+        assertFrame(child, a.frame)
+        assertFrame(child, b.frame)
+        assertFrame(parent.withAlpha(0f), c.frame)
+        val landedMoves = a.moves
+
+        assertFalse(play.at(1f))
+        assertFrame(child, c.frame)
+        assertEquals(landedMoves, a.moves, "a landed flight is not moved again")
+        play.end()
+        assertFrame(child, c.frame)
+    }
+
+    @Test
+    fun aFlightTakenOverWhileTheBudgetHeldItBackStartsFromWhereItIs() {
+        budget.extraMoves = 0
+        update(
+            placed = listOf("a" to child, "b" to child),
+            transition = animated(appearFrom = mapOf("a" to parent, "b" to parent)),
+        )
+        clock.plays.single().at(0.5f)
+        val b = transitions["b"]!!
+        assertFrame(parent.withAlpha(0f), b.frame)
+
+        update(placed = listOf("b" to frame(49.0, 14.0)), transition = animated())
+        clock.plays.last().at(0f)
+        assertFrame(parent.withAlpha(0f), b.frame)
+    }
+
+    @Test
+    fun theFactoryIsToldWhetherAFlightWillMoveTheMarker() {
+        update(placed = listOf("a" to child))
+        update(placed = listOf("b" to child), transition = animated(appearFrom = mapOf("b" to parent)))
+        assertEquals(listOf(false, true), flying)
+    }
+
+    @Test
     fun aMarkerTheFactoryCannotCreateIsSkipped() {
         transitions.update(
             emptyList(),
             listOf(Placement("a", child, "a")),
             animated(),
-            create = { _, _ -> null },
+            create = { _, _, _ -> null },
             reuse = { _, _ -> },
         )
         assertNull(transitions["a"])

@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_unified_map/plugin_api.dart';
 import 'package:flutter_unified_map_platform_interface/flutter_unified_map_platform_interface.dart'
@@ -234,6 +234,122 @@ void main() {
       PlatformMarkerTransition(duration: const Duration(milliseconds: 300), appearFrom: {layer.idOf('b'): _p0}),
     );
     expect(fake.maxMarkerUpdatesInFlight, 1);
+  });
+
+  testWidgets('animatedIds limits the animation: the layer\'s other changes go out first, without transition', (
+    tester,
+  ) async {
+    final layer = await mountLayer(tester);
+    layer.show({'a': (_p0, _red), 'far': (_p2, _red)});
+    await settle(tester);
+    final updatesBefore = fake.markerUpdates.length;
+    layer.show(
+      {'b': (_p1, _red), 'far2': (_p2, _red)},
+      transition: MarkerTransition(
+        duration: const Duration(milliseconds: 300),
+        appearFrom: {layer.idOf('b'): _p0, layer.idOf('far2'): _p2},
+        animatedIds: {layer.idOf('a'), layer.idOf('b')},
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+
+    final updates = fake.markerUpdates.skip(updatesBefore).toList();
+    final transitions = fake.markerTransitions.skip(updatesBefore).toList();
+    expect(updates, hasLength(2));
+    expect(transitions.first, isNull);
+    expect(updates.first.added.map((m) => m.id), [layer.idOf('far2')]);
+    expect(updates.first.removedIds, [layer.idOf('far')]);
+    expect(updates.last.added.map((m) => m.id), [layer.idOf('b')]);
+    expect(updates.last.removedIds, [layer.idOf('a')]);
+    expect(
+      transitions.last,
+      PlatformMarkerTransition(duration: const Duration(milliseconds: 300), appearFrom: {layer.idOf('b'): _p0}),
+    );
+  });
+
+  test('merged transitions animate what either animates', () {
+    const all = MarkerTransition(duration: Duration(milliseconds: 100));
+    const some = MarkerTransition(duration: Duration(milliseconds: 100), animatedIds: {'a'});
+    const others = MarkerTransition(duration: Duration(milliseconds: 100), animatedIds: {'b'});
+    expect(some.merge(others).animatedIds, {'a', 'b'});
+    expect(some.merge(all).animatedIds, isNull);
+    expect(all.merge(some).animates('z'), isTrue);
+  });
+
+  testWidgets('onApplied is called when the generation reaches the map, never for a superseded one', (tester) async {
+    final layer = await mountLayer(tester);
+    final applied = <String>[];
+    layer.show({'a': (_p0, _red)}, onApplied: () => applied.add('red'));
+    expect(applied, isEmpty, reason: 'waiting for its icon');
+    await settle(tester);
+    expect(applied, ['red']);
+    layer.show({'a': (_p1, _red)}, onApplied: () => applied.add('cached'));
+    expect(applied, ['red', 'cached'], reason: 'every icon cached: applied at once');
+
+    layer.show({'b': (_p1, _green)}, onApplied: () => applied.add('superseded'));
+    layer.show({'c': (_p2, _blue)}, onApplied: () => applied.add('blue'));
+    await settle(tester);
+    expect(applied, ['red', 'cached', 'blue']);
+  });
+
+  testWidgets('a marker with a placeholder goes out with it at once, then again with its own icon', (tester) async {
+    final layer = await mountLayer(tester);
+    layer.show({'grey': (_p0, _green)});
+    await settle(tester);
+    final placeholderIcon = fake.markers[layer.idOf('grey')]!.icon.key;
+    final applied = <String>[];
+
+    final transition = MarkerTransition(
+      duration: const Duration(milliseconds: 200),
+      appearFrom: {layer.idOf('a'): _p0},
+    );
+    layer.show({'a': (_p1, _red)}, placeholder: _green, transition: transition, onApplied: () => applied.add('a'));
+    expect(applied, ['a'], reason: 'the placeholder is cached: nothing to wait for');
+    await tester.pump();
+    expect(fake.markers[layer.idOf('a')]!.icon.key, placeholderIcon);
+    expect(fake.markerTransitions.last, isNotNull, reason: 'the generation keeps its transition');
+
+    await settle(tester);
+    final exact = fake.markers[layer.idOf('a')]!.icon;
+    expect(exact.key, isNot(placeholderIcon), reason: 'republished with its own icon once rasterised');
+    expect(fake.markerUpdates.last.changed.map((m) => m.id), [layer.idOf('a')]);
+    expect(fake.markerTransitions.last, isNull, reason: 'an icon change, without a transition');
+    expect(applied, ['a'], reason: 'onApplied once');
+
+    layer.show({'b': (_p1, _blue)}, placeholder: _green);
+    await tester.pump();
+    expect(fake.markers[layer.idOf('b')]!.icon.key, placeholderIcon);
+    layer.show({'c': (_p2, _red)});
+    await settle(tester);
+    expect(idsOnMap(), {layer.idOf('c')}, reason: 'a superseded generation is not republished');
+  });
+
+  testWidgets('a placeholder not rasterised yet is waited for, and prepare rasterises it ahead', (tester) async {
+    final layer = await mountLayer(tester);
+    layer.show({'a': (_p1, _red)}, placeholder: _green);
+    await tester.pump();
+    expect(idsOnMap(), isEmpty, reason: 'waits for the placeholder');
+    await settle(tester);
+    expect(idsOnMap(), {layer.idOf('a')});
+
+    await tester.runAsync(
+      () => layer.publisher.prepare(layer.host, [
+        MarkerSpec(
+          id: layer.idOf('b'),
+          position: _p1,
+          iconKey: 'ahead',
+          child: const ColoredBox(color: _blue),
+          size: const Size(10, 10),
+          placeholder: const MarkerPlaceholder(
+            iconKey: 'ahead placeholder',
+            child: ColoredBox(color: _green),
+          ),
+        ),
+      ]),
+    );
+    expect(layer.host.icons.lookup('ahead placeholder', const Size(10, 10), 2), isNotNull);
+    expect(layer.host.icons.lookup('ahead', const Size(10, 10), 2), isNotNull);
   });
 
   testWidgets('a marker update the platform failed is sent again, with its transition', (tester) async {

@@ -41,7 +41,7 @@ fm.InteractionOptions flutterMapInteraction(InteractionOptions options) {
     pinchZoomWinGestures: options.pinchZoomWinGestures,
     pinchMoveThreshold: options.pinchMoveThreshold,
     pinchMoveWinGestures: options.pinchMoveWinGestures,
-    scrollWheelVelocity: options.scrollWheelVelocity,
+    scrollZoomOptions: fm.ScrollZoomOptions.snap(zoomRate: options.scrollWheelVelocity),
     doubleTapDragZoomChangeCalculator: wrapped,
     doubleTapZoomDuration: options.doubleTapZoomDuration,
     doubleTapZoomCurve: options.doubleTapZoomCurve,

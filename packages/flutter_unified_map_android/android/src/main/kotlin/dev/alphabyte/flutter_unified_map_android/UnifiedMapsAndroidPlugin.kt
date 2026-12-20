@@ -8,6 +8,7 @@ import io.flutter.embedding.engine.plugins.FlutterPlugin
 import io.flutter.embedding.engine.plugins.activity.ActivityAware
 import io.flutter.embedding.engine.plugins.activity.ActivityPluginBinding
 import io.flutter.embedding.engine.plugins.lifecycle.FlutterLifecycleAdapter
+import io.flutter.plugin.common.MethodChannel
 
 class UnifiedMapsAndroidPlugin : FlutterPlugin, ActivityAware {
     private val views = MapViews()
@@ -37,12 +38,14 @@ class UnifiedMapsAndroidPlugin : FlutterPlugin, ActivityAware {
     override fun onAttachedToEngine(binding: FlutterPlugin.FlutterPluginBinding) {
         val events = EventSink(UnifiedMapsFlutterApi(binding.binaryMessenger)).also { this.events = it }
         UnifiedMapsHostApi.setUp(binding.binaryMessenger, HostApiImpl(views))
+        MethodChannel(binding.binaryMessenger, MapWarmup.CHANNEL).setMethodCallHandler(MapWarmup(binding.applicationContext))
         binding.platformViewRegistry.registerViewFactory(MapViewFactory.VIEW_TYPE, MapViewFactory(views, events) { lifecycle })
         applicationContext = binding.applicationContext.also { it.registerComponentCallbacks(componentCallbacks) }
     }
 
     override fun onDetachedFromEngine(binding: FlutterPlugin.FlutterPluginBinding) {
         UnifiedMapsHostApi.setUp(binding.binaryMessenger, null)
+        MethodChannel(binding.binaryMessenger, MapWarmup.CHANNEL).setMethodCallHandler(null)
         applicationContext?.unregisterComponentCallbacks(componentCallbacks)
         applicationContext = null
         views.all().forEach { it.dispose() }

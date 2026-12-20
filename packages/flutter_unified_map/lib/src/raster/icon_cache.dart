@@ -13,6 +13,10 @@ typedef IconCacheKey = (Object key, Size size, double pixelRatio);
 /// An icon whose widget had not settled at [settleTime] is kept but not treated as final:
 /// [lookup] reports it as missing, so the next [resolve] rasterises it again, up to [maxRenderAttempts] times.
 /// Without that, a pin captured before its picture was read would stay wrong for the life of the map.
+///
+/// A render is shared by every caller of [resolve] for the same icon. Callers that pass an [IconDemand] can give it
+/// up ([IconDemand.cancel]): a render still queued that no one wants any more is dropped, and its future fails with
+/// [RasterizationCancelled]; a render already started completes and is cached.
 class IconCache {
   static const maxRenderAttempts = 3;
 
@@ -26,7 +30,7 @@ class IconCache {
   final int maxEntries;
   final Duration settleTime;
   final _icons = <IconCacheKey, PlatformIcon>{};
-  final _pending = <IconCacheKey, Future<PlatformIcon>>{};
+  final _pending = <IconCacheKey, _PendingIcon>{};
   final _unsettled = <IconCacheKey, int>{};
   int _epoch = 0;
 
@@ -55,14 +59,29 @@ class IconCache {
     required Size size,
     required double pixelRatio,
     BuildContext? context,
+    IconDemand? demand,
+    IconPriority priority = IconPriority.visible,
   }) {
     final cached = lookup(key, size, pixelRatio);
     if (cached != null) return Future.value(cached);
     final cacheKey = (key, size, pixelRatio);
-    return _pending[cacheKey] ??= _render(cacheKey, child, context);
+    var pending = _pending[cacheKey];
+    // Given up by every caller: the queue drops it, or already has, so joining it would lose the icon.
+    if (pending != null && !pending.request.wanted) pending = null;
+    final fresh = pending == null;
+    pending ??= _pending[cacheKey] = _PendingIcon(priority);
+    if (priority.index < pending.request.priority.index) pending.request.priority = priority;
+    // Before the render starts: the queue asks right away whether it is wanted.
+    if (demand == null) {
+      pending.unowned = true;
+    } else {
+      pending.demands.add(demand);
+    }
+    if (fresh) pending.future = _render(cacheKey, child, context, pending);
+    return pending.future;
   }
 
-  Future<PlatformIcon> _render(IconCacheKey cacheKey, Widget child, BuildContext? context) async {
+  Future<PlatformIcon> _render(IconCacheKey cacheKey, Widget child, BuildContext? context, _PendingIcon pending) async {
     final (_, size, pixelRatio) = cacheKey;
     final epoch = _epoch;
     _rendersInFlight++;
@@ -73,6 +92,7 @@ class IconCache {
         pixelRatio: pixelRatio,
         context: context,
         settleTime: settleTime,
+        request: pending.request,
       );
       final icon = PlatformIcon(
         key: 'i${_nextIconKey++}',
@@ -96,9 +116,7 @@ class IconCache {
       return icon;
     } finally {
       _rendersInFlight--;
-      if (epoch == _epoch) {
-        final _ = _pending.remove(cacheKey);
-      }
+      if (identical(_pending[cacheKey], pending)) _pending.remove(cacheKey);
     }
   }
 
@@ -108,5 +126,25 @@ class IconCache {
     _icons.clear();
     _pending.clear();
     _unsettled.clear();
+  }
+}
+
+/// A caller's interest in the icons it asked [IconCache.resolve] for, until it [cancel]s it.
+class IconDemand {
+  bool _cancelled = false;
+
+  bool get cancelled => _cancelled;
+
+  void cancel() => _cancelled = true;
+}
+
+class _PendingIcon {
+  final demands = <IconDemand>{};
+  bool unowned = false;
+  late final RenderRequest request;
+  late final Future<PlatformIcon> future;
+
+  _PendingIcon(IconPriority priority) {
+    request = RenderRequest(priority: priority, isWanted: () => unowned || demands.any((d) => !d.cancelled));
   }
 }

@@ -62,6 +62,10 @@ final class HostApiImpl: UnifiedMapsHostApi {
     }
   }
 
+  func unregisterIcons(viewId: Int64, keys: [String]) throws {
+    withHost(viewId) { $0.annotations.unregisterIcons(keys) }
+  }
+
   func updateMarkers(
     viewId: Int64, added: [PMarker], changed: [PMarker], removedIds: [String], transition: PMarkerTransition?
   ) throws {
@@ -92,8 +96,6 @@ final class HostApiImpl: UnifiedMapsHostApi {
   {}
 
   func resetTileLayer(viewId: Int64, tileLayerId: String) throws {}
-
-  func unregisterIcons(viewId: Int64, keys: [String]) throws {}
 
   func stopCamera(viewId: Int64) throws {}
 

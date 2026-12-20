@@ -13,7 +13,7 @@
 | `packages/flutter_unified_map_platform_interface` | **Frozen**: `UnifiedMapsPlatform` and the `Platform*` data classes. Do not change without updating every implementation |
 | `packages/flutter_unified_map_android` | Kotlin + `play-services-maps`, Pigeon bindings (`dartPluginClass: UnifiedMapsAndroid`) |
 | `packages/flutter_unified_map_apple` | Swift + MapKit, shared iOS/macOS source in `darwin/` (SwiftPM + podspec), Pigeon bindings |
-| `packages/flutter_unified_map_flutter_map` | Pure Dart implementation on `flutter_map ^8.3.1`: web, Windows, Linux, tests |
+| `packages/flutter_unified_map_flutter_map` | Pure Dart implementation on `flutter_map ^8.4.0`: web, Windows, Linux, tests |
 | `example/` | Demo app (no clustering: that demo is in the cluster repo) |
 | `~/Documents/Code/AlphaByte/flutter_unified_map_marker_cluster` | Separate repo: `flutter_unified_map_marker_cluster`, API of flutter_map_marker_cluster, built on `plugin_api.dart` |
 | `tool/pigeon/messages.dart` | **Frozen**: canonical Pigeon schema; `tool/pigeon/generate.sh` regenerates both native packages |
@@ -37,7 +37,7 @@ events → MapCamera → UnifiedMapInheritedModel → dependent widgets (MapCont
 
 - The core chooses the `viewId` and passes it with the initial options as platform view creation params, encoded with the Pigeon codec (`UnifiedMapsHostApi.pigeonChannelCodec`) as `[viewId, PMapOptions]` on Android and Apple; every Pigeon call names the view with it.
 - The platform emits `onMapReady` before accepting updates. Updates are diffs (`added`, `changed`, `removedIds`); each platform keeps its own id → native object maps per view.
-- Icons: the core sends `registerIcons` once per `PlatformIcon.key`; markers reference the `iconKey`. PNG rendered at `pixelRatio`, displayed at `logicalSize`. `WidgetRasterizer` captures a widget every 16 ms until two consecutive captures paint the same thing, nothing is pending (an image still decoding, a box taking up room with nothing in it — what `SvgPicture` leaves where its picture will go) and the capture is not fully transparent, for at most 2 s and at most 4 widgets at a time; it reports whether it settled. `IconCache` keeps an unsettled icon but reports it as missing from `lookup`, so the next publish rasterises it again, up to 3 attempts — a pin captured before its picture was read no longer stays wrong for the life of the map.
+- Icons: the core sends `registerIcons` once per `PlatformIcon.key`; markers reference the `iconKey`. PNG rendered at `pixelRatio`, displayed at `logicalSize`. `WidgetRasterizer` returns the first capture when it paints something, no rebuild is scheduled, nothing is pending and no `DecorationImage` is painted; otherwise it captures the widget every 16 ms until two consecutive captures paint the same thing, nothing is pending (an image still decoding, a box taking up room with nothing in it — what `SvgPicture` leaves where its picture will go) and the capture is not fully transparent, for at most 2 s and at most 4 widgets at a time; it reports whether it settled. `IconCache` keeps an unsettled icon but reports it as missing from `lookup`, so the next publish rasterises it again, up to 3 attempts — a pin captured before its picture was read no longer stays wrong for the life of the map.
 
 ## Platform contract
 
@@ -77,4 +77,4 @@ cd example && flutter run # demo app
 - No feature flags, no backwards-compat shims.
 - Tests next to each package in `test/`. The core is tested against a fake `UnifiedMapsPlatform`; the native packages are tested on their Dart side against a Pigeon `FakeHostApi`.
 - Never edit `*.g.dart`, `Messages.g.kt`, `Messages.g.swift`: run `tool/pigeon/generate.sh`.
-- API reference: flutter_map 8 (`flutter_map` ^8.3.1 on pub.dev) — layers keep flutter_map's names and fields (`Marker`, `Polyline`, `Polygon`, `CircleMarker`, `TileLayer`).
+- API reference: flutter_map 8 (`flutter_map` ^8.4.0 on pub.dev) — layers keep flutter_map's names and fields (`Marker`, `Polyline`, `Polygon`, `CircleMarker`, `TileLayer`).

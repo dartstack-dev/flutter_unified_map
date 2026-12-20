@@ -4,7 +4,7 @@ import 'dart:typed_data';
 import 'package:flutter/foundation.dart' show Factory, TargetPlatform, defaultTargetPlatform;
 import 'package:flutter/gestures.dart' show OneSequenceGestureRecognizer;
 import 'package:flutter/services.dart' show BinaryMessenger;
-import 'package:flutter/widgets.dart' show AppKitView, UiKitView, Widget;
+import 'package:flutter/widgets.dart' show AppKitView, UiKitView, Widget, WidgetsBinding;
 import 'package:flutter_unified_map_platform_interface/flutter_unified_map_platform_interface.dart';
 
 import 'src/conversions.dart';
@@ -43,9 +43,22 @@ class UnifiedMapsApple extends UnifiedMapsPlatform {
 
   final Map<int, StreamController<PlatformMapEvent>> _controllers = {};
   final Map<int, PlatformTileLoader> _tileLoaders = {};
-  final Map<int, _IconBook> _icons = {};
+  final Map<int, NativeIconBook> _icons = {};
   final Map<int, _MarkerQueue> _markerQueues = {};
   final Set<int> _disposed = {};
+  MemoryPressureObserver? _memoryPressure;
+
+  void _purgeIcons() {
+    for (final MapEntry(key: viewId, value: book) in _icons.entries) {
+      _markerQueues
+          .putIfAbsent(viewId, _MarkerQueue.new)
+          .enqueue(() async {
+            final drop = book.purge();
+            if (drop.isNotEmpty) await _hostApi.unregisterIcons(viewId, drop);
+          })
+          .catchError((Object _) => book.reset());
+    }
+  }
 
   StreamController<PlatformMapEvent> _controller(int viewId) =>
       _controllers.putIfAbsent(viewId, () => StreamController<PlatformMapEvent>.broadcast());
@@ -63,6 +76,10 @@ class UnifiedMapsApple extends UnifiedMapsPlatform {
     Set<Factory<OneSequenceGestureRecognizer>>? gestureRecognizers,
   }) {
     _listen();
+    // Here rather than in _listen: a view is being built, so the binding exists.
+    if (_memoryPressure == null) {
+      WidgetsBinding.instance.addObserver(_memoryPressure = MemoryPressureObserver(_purgeIcons));
+    }
     final creationParams = <Object?>[viewId, toPMapOptions(options)];
     if (defaultTargetPlatform == TargetPlatform.macOS) {
       return AppKitView(
@@ -105,18 +122,19 @@ class UnifiedMapsApple extends UnifiedMapsPlatform {
     PlatformMarkerTransition? transition,
   }) {
     if (_disposed.contains(viewId)) return Future<void>.value();
-    final book = _icons.putIfAbsent(viewId, _IconBook.new);
+    final book = _icons.putIfAbsent(viewId, NativeIconBook.new);
     final added = updates.added.map(toPMarker).toList(growable: false);
     final changed = updates.changed.map(toPMarker).toList(growable: false);
     final pTransition = transition == null ? null : toPMarkerTransition(transition);
     final queue = _markerQueues.putIfAbsent(viewId, _MarkerQueue.new);
     return queue.enqueue(() async {
       // Applied in the queue so that, when an earlier update failed, this one sends its icons again.
-      final icons = book.apply(updates);
+      final (:send, :drop) = book.apply(updates);
       try {
-        if (icons.isNotEmpty) await _hostApi.registerIcons(viewId, icons.map(toPIcon).toList(growable: false));
+        if (send.isNotEmpty) await _hostApi.registerIcons(viewId, send.map(toPIcon).toList(growable: false));
         if (queue.isClosed) return;
         await _hostApi.updateMarkers(viewId, added, changed, updates.removedIds, pTransition);
+        if (drop.isNotEmpty) await _hostApi.unregisterIcons(viewId, drop);
       } catch (_) {
         book.reset();
         rethrow;
@@ -223,29 +241,4 @@ class _MarkerQueue {
   bool get isClosed => _closed;
 
   void close() => _closed = true;
-}
-
-/// Which icon keys a view's native side holds. The native side drops the icons that no marker references any more
-/// (the schema has no unregister call) and keeps those of disappearing markers, so it always holds at least these.
-class _IconBook {
-  final Set<String> _sent = {};
-  final Map<String, String> _keyByMarker = {};
-
-  /// Records [updates] and returns the icons the native side does not hold yet.
-  List<PlatformIcon> apply(MapObjectUpdates<PlatformMarker> updates) {
-    final toSend = <String, PlatformIcon>{};
-    for (final marker in [...updates.changed, ...updates.added]) {
-      if (!_sent.contains(marker.icon.key)) toSend[marker.icon.key] = marker.icon;
-    }
-    _sent.addAll(toSend.keys);
-    updates.removedIds.forEach(_keyByMarker.remove);
-    for (final marker in [...updates.changed, ...updates.added]) {
-      _keyByMarker[marker.id] = marker.icon.key;
-    }
-    _sent.retainAll(_keyByMarker.values.toSet());
-    return toSend.values.toList(growable: false);
-  }
-
-  /// After a failed update the native state is unknown: the next updates send their icons again.
-  void reset() => _sent.clear();
 }

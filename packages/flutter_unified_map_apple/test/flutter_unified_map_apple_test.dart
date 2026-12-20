@@ -40,6 +40,9 @@ class FakeHostApi extends UnifiedMapsHostApi {
   }
 
   @override
+  Future<void> unregisterIcons(int viewId, List<String> keys) async => calls.add(('unregisterIcons', [viewId, keys]));
+
+  @override
   Future<void> updateMarkers(
     int viewId,
     List<PMarker> added,
@@ -115,6 +118,19 @@ PlatformIcon icon(String key) => PlatformIcon(
 
 PlatformMarker marker(String id, String iconKey) =>
     PlatformMarker(id: id, position: const LatLng(48.8, 2.3), icon: icon(iconKey), anchor: const Offset(0.5, 1));
+
+PlatformMarker bigMarker(String id, String iconKey) => PlatformMarker(
+  id: id,
+  position: const LatLng(48.8, 2.3),
+  // 2048 × 2048 pixels decoded: 16 MiB, the whole budget of the icons kept without a marker.
+  icon: PlatformIcon(
+    key: iconKey,
+    bytes: Uint8List.fromList([137, 80, 78, 71]),
+    logicalSize: const Size(1024, 1024),
+    pixelRatio: 2,
+  ),
+  anchor: const Offset(0.5, 1),
+);
 
 const options = PlatformMapOptions(
   initialCamera: PlatformCamera(center: LatLng(48.8566, 2.3522), zoom: 6, bearing: 90, tilt: 30),
@@ -391,17 +407,38 @@ void main() {
       expect(host.methods, ['updateMarkers']);
     });
 
-    test('an icon no marker references any more is sent again when it comes back', () async {
+    test('an icon no marker references any more stays registered while the kept icons fit their budget', () async {
       await platform.updateMarkers(1, MapObjectUpdates(added: [marker('a', 'pin'), marker('b', 'star')]));
-      await platform.updateMarkers(1, MapObjectUpdates(changed: [marker('a', 'star')], removedIds: const ['b']));
+      await platform.updateMarkers(1, const MapObjectUpdates(removedIds: ['b']));
       host.calls.clear();
-      await platform.updateMarkers(1, MapObjectUpdates(added: [marker('c', 'pin')]));
-      expect(host.methods, ['registerIcons', 'updateMarkers']);
-      expect((host.argsOf('registerIcons')[1]! as List<PIcon>).single.key, 'pin');
+      await platform.updateMarkers(1, MapObjectUpdates(added: [marker('c', 'star')]));
+      expect(host.methods, ['updateMarkers'], reason: 'star stayed registered while no marker used it');
+
+      await platform.updateMarkers(1, MapObjectUpdates(added: [bigMarker('d', 'big1')]));
+      await platform.updateMarkers(1, MapObjectUpdates(changed: [bigMarker('d', 'big2')]));
+      host.calls.clear();
+      await platform.updateMarkers(1, const MapObjectUpdates(removedIds: ['d']));
+      expect(host.methods, ['updateMarkers', 'unregisterIcons'], reason: 'unregistered once no marker uses them');
+      expect(host.argsOf('unregisterIcons')[1], ['big1'], reason: 'the icon released first goes first');
 
       host.calls.clear();
-      await platform.updateMarkers(1, MapObjectUpdates(added: [marker('d', 'star')]));
-      expect(host.methods, ['updateMarkers']);
+      await platform.updateMarkers(1, MapObjectUpdates(added: [bigMarker('e', 'big1')]));
+      expect(host.methods, ['registerIcons', 'updateMarkers'], reason: 'an unregistered icon is sent again');
+    });
+
+    testWidgets('memory pressure unregisters every icon no marker references', (tester) async {
+      platform.buildView(viewId: 1, options: options);
+      await platform.updateMarkers(1, MapObjectUpdates(added: [marker('a', 'pin'), marker('b', 'star')]));
+      await platform.updateMarkers(1, const MapObjectUpdates(removedIds: ['b']));
+      host.calls.clear();
+      tester.binding.handleMemoryPressure();
+      await tester.pump();
+      expect(host.methods, ['unregisterIcons']);
+      expect(host.argsOf('unregisterIcons')[1], ['star']);
+
+      host.calls.clear();
+      await platform.updateMarkers(1, MapObjectUpdates(added: [marker('c', 'star')]));
+      expect(host.methods, ['registerIcons', 'updateMarkers']);
     });
 
     test('after a failed marker update the next one sends its icons again', () async {
@@ -448,7 +485,7 @@ void main() {
       host.registerGate = Completer<void>();
       final first = platform.updateMarkers(1, MapObjectUpdates(added: [marker('a', 'pin')]));
       final second = platform.updateMarkers(1, const MapObjectUpdates(removedIds: ['a']));
-      final third = platform.updateMarkers(1, MapObjectUpdates(added: [marker('a', 'pin')]));
+      final third = platform.updateMarkers(1, MapObjectUpdates(added: [marker('b', 'star')]));
       await pumpEventQueue();
       expect(host.methods, ['registerIcons']);
 
@@ -458,7 +495,7 @@ void main() {
       final sends = host.calls.where((c) => c.$1 == 'updateMarkers').map((c) => c.$2).toList();
       expect((sends[0][1]! as List<PMarker>).single.id, 'a');
       expect(sends[1][3], ['a']);
-      expect((sends[2][1]! as List<PMarker>).single.id, 'a');
+      expect((sends[2][1]! as List<PMarker>).single.id, 'b');
     });
 
     test('a slow platform reply holds the next update back', () async {

@@ -2,7 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/painting.dart' show Color, EdgeInsets, Size;
 import 'package:flutter/services.dart';
-import 'package:flutter/widgets.dart' show AndroidView;
+import 'package:flutter/widgets.dart' show AndroidView, PlatformViewLink;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_unified_map_android/src/messages.g.dart';
 import 'package:flutter_unified_map_android/flutter_unified_map_android.dart';
@@ -35,6 +35,9 @@ class FakeHostApi extends UnifiedMapsHostApi {
       throw PlatformException(code: 'icons');
     }
   }
+
+  @override
+  Future<void> unregisterIcons(int viewId, List<String> keys) async => calls.add(('unregisterIcons', [viewId, keys]));
 
   @override
   Future<void> updateMarkers(
@@ -112,6 +115,19 @@ PlatformIcon icon(String key) => PlatformIcon(
 PlatformMarker marker(String id, String iconKey) =>
     PlatformMarker(id: id, position: const LatLng(48.8, 2.3), icon: icon(iconKey), anchor: const Offset(0.5, 1));
 
+PlatformMarker bigMarker(String id, String iconKey) => PlatformMarker(
+  id: id,
+  position: const LatLng(48.8, 2.3),
+  // 2048 × 2048 pixels decoded: 16 MiB, the whole budget of the icons kept without a marker.
+  icon: PlatformIcon(
+    key: iconKey,
+    bytes: Uint8List.fromList([137, 80, 78, 71]),
+    logicalSize: const Size(1024, 1024),
+    pixelRatio: 2,
+  ),
+  anchor: const Offset(0.5, 1),
+);
+
 List<String> addedIds(List<Object?> updateMarkersArgs) => [
   for (final m in updateMarkersArgs[1]! as List<PMarker>) m.id,
 ];
@@ -169,6 +185,7 @@ void main() {
     });
 
     test('creation params carry the view id and the options through the Pigeon codec', () {
+      platform.useAndroidViewSurface = false;
       final view = platform.buildView(
         viewId: 5,
         options: const PlatformMapOptions(
@@ -191,6 +208,35 @@ void main() {
       expect(options.padding.bottom, 120);
       expect(options.showsPointsOfInterest, isFalse);
     });
+
+    test('the map uses hybrid composition by default, texture layer hybrid composition when asked', () {
+      final view = platform.buildView(
+        viewId: 5,
+        options: const PlatformMapOptions(initialCamera: PlatformCamera(center: LatLng(0, 0), zoom: 1)),
+      );
+      expect(view, isA<PlatformViewLink>());
+      expect((view as PlatformViewLink).viewType, UnifiedMapsAndroid.viewType);
+      platform.useAndroidViewSurface = false;
+      expect(
+        platform.buildView(
+          viewId: 6,
+          options: const PlatformMapOptions(initialCamera: PlatformCamera(center: LatLng(0, 0), zoom: 1)),
+        ),
+        isA<AndroidView>(),
+      );
+    });
+  });
+
+  testWidgets('warmup calls the native warmup channel', (tester) async {
+    const channel = MethodChannel('flutter_unified_map_android/warmup');
+    final calls = <String>[];
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (call) async {
+      calls.add(call.method);
+      return null;
+    });
+    addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, null));
+    await platform.warmup();
+    expect(calls, ['warmup']);
   });
 
   group('markers and icons', () {
@@ -271,23 +317,41 @@ void main() {
       expect((host.argsOf('registerIcons')[1]! as List<PIcon>).single.key, 'pin');
     });
 
-    test('an icon no marker references any more is sent again when it comes back', () async {
-      await platform.updateMarkers(1, MapObjectUpdates(added: [marker('a', 'pin'), marker('b', 'pin')]));
-      await platform.updateMarkers(1, const MapObjectUpdates(removedIds: ['a']));
+    test('an icon no marker references any more stays registered while the kept icons fit their budget', () async {
+      await platform.updateMarkers(1, MapObjectUpdates(added: [marker('a', 'pin'), marker('b', 'star')]));
+      await platform.updateMarkers(1, const MapObjectUpdates(removedIds: ['b']));
       host.calls.clear();
-      await platform.updateMarkers(1, MapObjectUpdates(added: [marker('c', 'pin')]));
-      expect(host.methods, ['updateMarkers']);
+      await platform.updateMarkers(1, MapObjectUpdates(added: [marker('c', 'star')]));
+      expect(host.methods, ['updateMarkers'], reason: 'star stayed registered while no marker used it');
 
-      await platform.updateMarkers(1, MapObjectUpdates(changed: [marker('b', 'star'), marker('c', 'star')]));
+      await platform.updateMarkers(1, MapObjectUpdates(added: [bigMarker('d', 'big1')]));
+      await platform.updateMarkers(1, MapObjectUpdates(changed: [bigMarker('d', 'big2')]));
       host.calls.clear();
-      await platform.updateMarkers(1, MapObjectUpdates(added: [marker('d', 'pin')]));
+      await platform.updateMarkers(1, const MapObjectUpdates(removedIds: ['d']));
+      expect(host.methods, ['updateMarkers', 'unregisterIcons'], reason: 'unregistered once no marker uses them');
+      expect(host.argsOf('unregisterIcons')[1], ['big1'], reason: 'the icon released first goes first');
+
+      host.calls.clear();
+      await platform.updateMarkers(1, MapObjectUpdates(added: [bigMarker('e', 'big1')]));
+      expect(host.methods, ['registerIcons', 'updateMarkers'], reason: 'an unregistered icon is sent again');
+    });
+
+    testWidgets('memory pressure unregisters every icon no marker references', (tester) async {
+      platform.buildView(
+        viewId: 1,
+        options: const PlatformMapOptions(initialCamera: PlatformCamera(center: LatLng(0, 0), zoom: 1)),
+      );
+      await platform.updateMarkers(1, MapObjectUpdates(added: [marker('a', 'pin'), marker('b', 'star')]));
+      await platform.updateMarkers(1, const MapObjectUpdates(removedIds: ['b']));
+      host.calls.clear();
+      tester.binding.handleMemoryPressure();
+      await tester.pump();
+      expect(host.methods, ['unregisterIcons']);
+      expect(host.argsOf('unregisterIcons')[1], ['star']);
+
+      host.calls.clear();
+      await platform.updateMarkers(1, MapObjectUpdates(added: [marker('c', 'star')]));
       expect(host.methods, ['registerIcons', 'updateMarkers']);
-      expect((host.argsOf('registerIcons')[1]! as List<PIcon>).single.key, 'pin');
-
-      await platform.updateMarkers(1, const MapObjectUpdates(removedIds: ['b', 'c', 'd']));
-      host.calls.clear();
-      await platform.updateMarkers(1, MapObjectUpdates(added: [marker('b', 'star')]));
-      expect((host.argsOf('registerIcons')[1]! as List<PIcon>).single.key, 'star');
     });
 
     test('skips registerIcons when nothing is new', () async {
@@ -304,7 +368,7 @@ void main() {
 
       final first = platform.updateMarkers(1, MapObjectUpdates(added: [marker('a', 'pin')]));
       final second = platform.updateMarkers(1, const MapObjectUpdates(removedIds: ['a']));
-      final third = platform.updateMarkers(1, MapObjectUpdates(added: [marker('a', 'pin')]));
+      final third = platform.updateMarkers(1, MapObjectUpdates(added: [marker('b', 'star')]));
       await pumpEventQueue();
       expect(host.calls, isEmpty);
 
@@ -313,7 +377,7 @@ void main() {
       expect(host.methods, ['registerIcons', 'updateMarkers', 'updateMarkers', 'registerIcons', 'updateMarkers']);
       expect(addedIds(host.calls[1].$2), ['a']);
       expect(host.calls[2].$2[3], ['a']);
-      expect(addedIds(host.calls[4].$2), ['a']);
+      expect(addedIds(host.calls[4].$2), ['b']);
     });
 
     test('each update completes only when the native side applied it', () async {

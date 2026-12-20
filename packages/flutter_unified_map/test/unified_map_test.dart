@@ -1,7 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_unified_map/flutter_unified_map.dart';
 import 'package:flutter_unified_map_platform_interface/flutter_unified_map_platform_interface.dart' hide Offset;
@@ -434,6 +434,79 @@ void main() {
     expect(seen!.zoom, 7);
   });
 
+  testWidgets('a camera move rebuilds camera dependents only, not the whole map', (tester) async {
+    var cameraBuilds = 0;
+    var controllerBuilds = 0;
+    await tester.pumpWidget(
+      mapApp(
+        children: [
+          Builder(
+            builder: (context) {
+              cameraBuilds++;
+              MapCamera.of(context);
+              return const SizedBox();
+            },
+          ),
+          Builder(
+            builder: (context) {
+              controllerBuilds++;
+              MapController.of(context);
+              return const SizedBox();
+            },
+          ),
+        ],
+      ),
+    );
+    fake.ready(camera: const PlatformCamera(center: LatLng(3, 4), zoom: 7));
+    await tester.pump();
+    final cameraBuildsAtReady = cameraBuilds;
+    final controllerBuildsAtReady = controllerBuilds;
+    fake.moveTo(const PlatformCamera(center: LatLng(4, 5), zoom: 7));
+    await tester.pump();
+    expect(cameraBuilds, greaterThan(cameraBuildsAtReady), reason: 'the camera aspect rebuilt');
+    expect(controllerBuilds, controllerBuildsAtReady, reason: 'the controller aspect did not rebuild on a pan');
+  });
+
+  testWidgets('the rotation and zoom aspects rebuild only on their own change', (tester) async {
+    var rotationBuilds = 0;
+    var zoomBuilds = 0;
+    await tester.pumpWidget(
+      mapApp(
+        children: [
+          Builder(
+            builder: (context) {
+              rotationBuilds++;
+              MapCamera.maybeRotationOf(context);
+              return const SizedBox();
+            },
+          ),
+          Builder(
+            builder: (context) {
+              zoomBuilds++;
+              MapCamera.maybeZoomOf(context);
+              return const SizedBox();
+            },
+          ),
+        ],
+      ),
+    );
+    fake.ready(camera: const PlatformCamera(center: LatLng(3, 4), zoom: 7));
+    await tester.pump();
+    final rotationBuildsAtReady = rotationBuilds;
+    final zoomBuildsAtReady = zoomBuilds;
+    fake.moveTo(const PlatformCamera(center: LatLng(4, 5), zoom: 7), byGesture: true);
+    await tester.pump();
+    expect(rotationBuilds, rotationBuildsAtReady, reason: 'a pan does not rebuild the rotation aspect');
+    expect(zoomBuilds, zoomBuildsAtReady, reason: 'a pan does not rebuild the zoom aspect');
+    fake.moveTo(const PlatformCamera(center: LatLng(4, 5), zoom: 7, bearing: 90), byGesture: true);
+    await tester.pump();
+    expect(rotationBuilds, greaterThan(rotationBuildsAtReady), reason: 'a rotation rebuilds the rotation aspect');
+    expect(zoomBuilds, zoomBuildsAtReady, reason: 'a rotation does not rebuild the zoom aspect');
+    fake.moveTo(const PlatformCamera(center: LatLng(4, 5), zoom: 8, bearing: 90), byGesture: true);
+    await tester.pump();
+    expect(zoomBuilds, greaterThan(zoomBuildsAtReady), reason: 'a zoom change rebuilds the zoom aspect');
+  });
+
   testWidgets('option changes reach updateOptions once ready', (tester) async {
     await tester.pumpWidget(mapApp());
     fake.ready();
@@ -511,6 +584,14 @@ void main() {
                 onTap: () {},
                 child: const ColoredBox(color: Color(0xFFFF0000)),
               ),
+              Marker(
+                key: const ValueKey('hidden'),
+                point: const LatLng(2, 2),
+                onTap: () {},
+                tappable: false,
+                nativeParams: const NativeMarkerParams(opacity: 0),
+                child: const ColoredBox(color: Color(0xFFFF0000)),
+              ),
             ],
           ),
         ],
@@ -520,6 +601,8 @@ void main() {
     await settle(tester);
     expect(fake.markers.values.singleWhere((m) => m.id.endsWith('/k:plain')).tappable, isFalse);
     expect(fake.markers.values.singleWhere((m) => m.id.endsWith('/k:button')).tappable, isTrue);
+    final hidden = fake.markers.values.singleWhere((m) => m.id.endsWith('/k:hidden'));
+    expect((hidden.tappable, hidden.opacity), (false, 0.0), reason: 'Marker.tappable false wins over onTap');
   });
 
   testWidgets('markers with equal keys share an id, different keys never do', (tester) async {

@@ -62,14 +62,15 @@ inside the map on web, Windows and Linux and ignored on native maps.
 
 ```yaml
 dependencies:
-  flutter_unified_map: ^1.0.0
+  flutter_unified_map: ^1.2.0
+  material_ui: ^1.14.0
 ```
 
 The platform packages (`flutter_unified_map_android`, `flutter_unified_map_apple`, `flutter_unified_map_flutter_map`) are endorsed and
 picked automatically; do not add them yourself.
 
-> Until the packages are published, depend on a local clone with a path dependency **and** override every federated
-> package, otherwise pub looks for them on pub.dev:
+> To depend on a local clone, use a path dependency **and** override every federated
+> package:
 >
 > ```yaml
 > dependencies:
