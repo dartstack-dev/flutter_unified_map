@@ -4,6 +4,7 @@
 
 ## Current state
 
+Phase 1 (all packages) and the cluster-animation round (marker transitions on every backend, clustering moved to the `flutter_unified_map_marker_cluster` repo) are done and integration-checked on Oct 7 2026 on the iOS simulator, macOS and the Android emulator; see `STATUS.md` for what works per platform, what was verified and with which command, known limitations and open contract gaps.
 
 ## Layout
 
