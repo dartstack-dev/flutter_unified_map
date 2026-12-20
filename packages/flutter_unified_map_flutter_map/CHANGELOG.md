@@ -1,3 +1,7 @@
+## 1.1.1
+
+- Upgrades to flutter_map 8.4 while keeping snap wheel zoom.
+
 ## 1.1.0
 
 - Polygons pass their `cap`, `join` and `dashPattern` to flutter_map, and polylines pass `useStrokeWidthInMeter`, which were dropped.

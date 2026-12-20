@@ -1,3 +1,11 @@
+## 1.2.0
+
+- Adds `Marker.tappable`, selective camera rebuilds (`maybeRotationOf`/`maybeZoomOf`) and avoids full-map layout on camera moves.
+- Captures most marker icons once, prioritises rendering and extends the plugin API with placeholders and priorities.
+- Supports flutter_map 8.4 with snap wheel zoom and keeps its attribution exports for compatibility.
+- Breaking: `Marker` implementors must add `tappable`; apps must import `package:material_ui/material_ui.dart`. The planned 1.2.0 number is kept.
+- Android defaults to hybrid composition and adds `UnifiedMapsAndroid.warmup()`; Apple honours marker opacity.
+
 ## 1.1.0 (2026-10-30)
 
 - A `CircleMarker` with a pixel radius is drawn as a rasterised disc marker, as its documentation already said, instead of a native circle whose metre radius ballooned during a pinch; it is not tappable natively and draws in the marker plane.

@@ -1,3 +1,10 @@
+## 1.2.0
+
+- Caches unused marker icons up to 16 MB until memory pressure.
+- Budgets transition work per frame and updates only metre-width polylines on camera moves.
+- Adds `UnifiedMapsAndroid.warmup()` and defaults to hybrid composition (`useAndroidViewSurface`; `false` restores texture-layer composition).
+- Documents the per-frame cost of every polygon, including off-screen or invisible ones.
+
 ## 1.1.0
 
 - `PPolyline.widthInMeters` is honoured: Google takes a width in screen pixels, so a ground width is converted again at every camera move.

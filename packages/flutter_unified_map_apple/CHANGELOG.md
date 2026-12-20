@@ -1,3 +1,8 @@
+## 1.2.0
+
+- Honours marker opacity and keeps glides running when icons change during transitions.
+- Caches unused marker icons up to 16 MB until memory pressure.
+
 ## 1.1.0
 
 - `PPolyline.widthInMeters` is honoured: a ground-width line strokes in map points through `GroundWidthPolylineRenderer`, and a snapshot converts that width back to points at its zoom.
